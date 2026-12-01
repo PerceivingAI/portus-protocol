@@ -1287,6 +1287,9 @@ struct BridgeSyncBody {
     resolutions: Vec<ResolutionEnvelope>,
 }
 
+const MAX_BRIDGE_SYNC_ITEMS: usize = 64;
+
+#[allow(clippy::too_many_lines)]
 async fn handle_bridge_sync(
     State(st): State<ServerState>,
     extensions: Extensions,
@@ -1330,6 +1333,15 @@ async fn handle_bridge_sync(
             }
         }
     };
+
+    if req.packets.len().saturating_add(req.resolutions.len()) > MAX_BRIDGE_SYNC_ITEMS {
+        return error_response(
+            PortusErrorCode::Validation,
+            format!(
+                "Bridge sync batch exceeds maximum of {MAX_BRIDGE_SYNC_ITEMS} items per request."
+            ),
+        );
+    }
 
     let mut accepted_packets = 0_usize;
     let mut accepted_resolutions = 0_usize;

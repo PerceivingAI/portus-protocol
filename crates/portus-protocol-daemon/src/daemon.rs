@@ -2120,6 +2120,11 @@ impl StateDaemon {
                     .and_then(Value::as_str)
                     .unwrap_or(&now_str)
                     .to_owned();
+                if parse_rfc3339_utc(&valid_from).is_none() {
+                    return Err(DaemonError::Validation(format!(
+                        "Invalid KEY_ROTATE 'valid_from' RFC 3339 timestamp '{valid_from}'."
+                    )));
+                }
                 let rotation_sig = action
                     .payload
                     .get("rotation_signature")
@@ -2132,6 +2137,11 @@ impl StateDaemon {
                         action.target
                     ))
                 })?;
+                if self.actors.get_actor_by_did(new_did)?.is_some() {
+                    return Err(DaemonError::Conflict(format!(
+                        "KEY_ROTATE 'new_did' '{new_did}' is already registered as an actor."
+                    )));
+                }
 
                 // Close existing key_history entries for old_did and deactivate old actor
                 let old_keys = self.identity.get_keys_for_did(&action.target)?;

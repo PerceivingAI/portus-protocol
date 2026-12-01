@@ -688,6 +688,11 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                     "Refusing --allow-local-admin-unlock on non-loopback bind address '{addr}'. Bind to 127.0.0.1 / ::1 or use UCAN bearer authentication."
                 )));
             }
+            if ui_enabled && !addr.ip().is_loopback() {
+                return Err(CliFailure::validation(format!(
+                    "Refusing --ui / ui.enabled=true on non-loopback bind address '{addr}'. Bind to 127.0.0.1 / ::1 to keep the local Attention Deck UI loopback-only."
+                )));
+            }
             let listener = tokio::net::TcpListener::bind(addr)
                 .await
                 .map_err(|e| CliFailure::runtime(format!("Failed to bind {addr}: {e}")))?;

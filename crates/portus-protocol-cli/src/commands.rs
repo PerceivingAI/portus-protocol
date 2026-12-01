@@ -1123,13 +1123,15 @@ fn resolve_signing_identity(
     passphrase: Option<String>,
     seed_flag_name: &str,
 ) -> Result<(String, ed25519_dalek::SigningKey), CliFailure> {
-    if let Some(seed) = seed_hex {
+    if let Some(seed_raw) = seed_hex {
+        let seed = zeroize::Zeroizing::new(seed_raw);
         if keyring_path.is_some() || key_id.is_some() {
             return Err(CliFailure::validation(format!(
                 "Specify either {seed_flag_name} OR --keyring + --key-id, not both."
             )));
         }
-        let kp = keypair_from_seed_hex(&seed).map_err(|e| CliFailure::validation(e.to_string()))?;
+        let kp =
+            keypair_from_seed_hex(seed.as_str()).map_err(|e| CliFailure::validation(e.to_string()))?;
         return Ok((kp.did.clone(), kp.signing_key()));
     }
 

@@ -120,12 +120,16 @@
     }
   }
 
+  function shellQuote(val) {
+    return "'" + String(val).replace(/'/g, "'\\''") + "'";
+  }
+
   function buildCliCommand(card, ctrl) {
     return (
-      "portus-protocol deck resolve --url " + window.location.origin +
-      " --state-uri " + card.state_uri +
-      " --action-id " + ctrl.action_id +
-      " --intent " + ctrl.resolves_to_intent +
+      "portus-protocol deck resolve --url " + shellQuote(window.location.origin) +
+      " --state-uri " + shellQuote(card.state_uri) +
+      " --action-id " + shellQuote(ctrl.action_id) +
+      " --intent " + shellQuote(ctrl.resolves_to_intent) +
       " --keyring portus.keyring.json --key-id owner_human"
     );
   }

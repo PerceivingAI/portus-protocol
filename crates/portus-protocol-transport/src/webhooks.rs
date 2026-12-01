@@ -395,6 +395,8 @@ async fn deliver_webhook_once(
     }
 }
 
+const MAX_CONCURRENT_WEBHOOK_DELIVERIES: usize = 32;
+
 /// Spawns a non-blocking background webhook dispatcher subscribed to `daemon.events`.
 /// Returns `None` when `webhooks` is empty (zero runtime overhead when disabled).
 #[must_use]
@@ -408,6 +410,7 @@ pub fn spawn_webhook_dispatcher(
         return None;
     }
     let mut rx = daemon.events.subscribe();
+    let concurrency = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_WEBHOOK_DELIVERIES));
     let handle = tokio::spawn(async move {
         loop {
             match rx.recv().await {
@@ -415,13 +418,21 @@ pub fn spawn_webhook_dispatcher(
                     let serialized = serialize_daemon_event(&evt);
                     for wh in &webhooks {
                         if webhook_matches(wh, &serialized) {
-                            tokio::spawn(deliver_webhook_once(
-                                wh.clone(),
-                                node_did.clone(),
-                                root_signing_key.clone(),
-                                serialized.event_name,
-                                serialized.payload.clone(),
-                            ));
+                            let Ok(permit) = concurrency.clone().try_acquire_owned() else {
+                                continue;
+                            };
+                            let wh_clone = wh.clone();
+                            let did_clone = node_did.clone();
+                            let key_clone = root_signing_key.clone();
+                            let evt_name = serialized.event_name;
+                            let payload = serialized.payload.clone();
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                deliver_webhook_once(
+                                    wh_clone, did_clone, key_clone, evt_name, payload,
+                                )
+                                .await;
+                            });
                         }
                     }
                 }
