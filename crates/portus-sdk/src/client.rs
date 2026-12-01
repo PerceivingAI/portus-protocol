@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use portus_core::contracts::{
-    IntentPacket, IntroductionToken, NodeIdentityDocument, ResolutionEnvelope, ResolvesToIntent,
+    AdminAction, IntentPacket, IntroductionToken, NodeIdentityDocument, ResolutionEnvelope,
+    ResolvesToIntent,
 };
 use portus_core::signer::{NodeIdentityVerificationOptions, verify_node_identity_value};
 use portus_core::validation::is_valid_peer_endpoint_url;
@@ -395,7 +396,126 @@ impl PortusClient {
     /// # Errors
     /// Returns `SdkError` on HTTP or auth failure.
     pub async fn get_deck(&self) -> Result<Value, SdkError> {
-        self.request_json(Method::GET, "/v1/deck", None).await
+        self.get_deck_filtered(None, None, None, None).await
+    }
+
+    /// Fetches hydrated Attention Deck cards (`GET /v1/deck`) with optional query filters.
+    ///
+    /// # Errors
+    /// Returns `SdkError` on validation, HTTP, or auth failure.
+    pub async fn get_deck_filtered(
+        &self,
+        human_did: Option<&str>,
+        intermediary_agent_did: Option<&str>,
+        role_uri: Option<&str>,
+        urgency: Option<&str>,
+    ) -> Result<Value, SdkError> {
+        let mut params: Vec<(&str, &str)> = Vec::new();
+        if let Some(h) = human_did {
+            params.push(("human_did", h));
+        }
+        if let Some(i) = intermediary_agent_did {
+            params.push(("intermediary_agent_did", i));
+        }
+        if let Some(r) = role_uri {
+            params.push(("role_uri", r));
+        }
+        if let Some(u) = urgency {
+            params.push(("urgency", u));
+        }
+        let path = if params.is_empty() {
+            "/v1/deck".to_owned()
+        } else {
+            let mut url = reqwest::Url::parse("http://localhost/v1/deck")
+                .map_err(|e| SdkError::Core(e.to_string()))?;
+            {
+                let mut pairs = url.query_pairs_mut();
+                for (k, v) in params {
+                    pairs.append_pair(k, v);
+                }
+            }
+            match url.query() {
+                Some(q) => format!("/v1/deck?{q}"),
+                None => "/v1/deck".to_owned(),
+            }
+        };
+        self.request_json(Method::GET, &path, None).await
+    }
+
+    /// Fetches a single hydrated Attention Deck card (`GET /v1/deck/<state_uri>`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on validation, HTTP, or auth failure.
+    pub async fn get_deck_card(&self, state_uri: &str) -> Result<Value, SdkError> {
+        if !portus_core::validation::is_valid_state_uri(state_uri) {
+            return Err(SdkError::Core(format!("Invalid state URI '{state_uri}'.")));
+        }
+        self.request_json(Method::GET, &format!("/v1/deck/{state_uri}"), None)
+            .await
+    }
+
+    /// Hot-swaps role humans/quorum/TTL via a signed `ROLE_UPDATE` `AdminAction`
+    /// (`PUT /v1/roles/<role_uri>/humans`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on validation, HTTP, or protocol rejection.
+    pub async fn hot_swap_role_humans(
+        &self,
+        role_uri: &str,
+        action: &AdminAction,
+    ) -> Result<Value, SdkError> {
+        if !portus_core::validation::is_valid_role_uri(role_uri) {
+            return Err(SdkError::Core(format!("Invalid role URI '{role_uri}'.")));
+        }
+        let body = serde_json::to_value(action).map_err(|e| SdkError::Core(e.to_string()))?;
+        self.request_json(
+            Method::PUT,
+            &format!("/v1/roles/{role_uri}/humans"),
+            Some(&body),
+        )
+        .await
+    }
+
+    /// Submits a signed `AdminAction` (`ROLE_UPDATE`, `PEER_TRUST`, or `KEY_ROTATE`) to
+    /// `POST /v1/admin/action`.
+    ///
+    /// # Errors
+    /// Returns `SdkError` on serialization, HTTP, or protocol rejection.
+    pub async fn execute_admin_action(&self, action: &AdminAction) -> Result<Value, SdkError> {
+        let body = serde_json::to_value(action).map_err(|e| SdkError::Core(e.to_string()))?;
+        self.request_json(Method::POST, "/v1/admin/action", Some(&body))
+            .await
+    }
+
+    /// Lists admin audit records (`GET /v1/admin/audit`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on HTTP or auth failure.
+    pub async fn list_admin_audit(
+        &self,
+        limit: Option<usize>,
+        actor_did: Option<&str>,
+        action: Option<&str>,
+    ) -> Result<Value, SdkError> {
+        let mut url = reqwest::Url::parse("http://localhost/v1/admin/audit")
+            .map_err(|e| SdkError::Core(e.to_string()))?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            if let Some(lim) = limit {
+                pairs.append_pair("limit", &lim.to_string());
+            }
+            if let Some(did) = actor_did {
+                pairs.append_pair("actor_did", did);
+            }
+            if let Some(act) = action {
+                pairs.append_pair("action", act);
+            }
+        }
+        let path = match url.query() {
+            Some(q) if !q.is_empty() => format!("/v1/admin/audit?{q}"),
+            _ => "/v1/admin/audit".to_owned(),
+        };
+        self.request_json(Method::GET, &path, None).await
     }
 
     /// Submits a signed `IntentPacket` (`POST /v1/packets`).

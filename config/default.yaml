@@ -10,6 +10,7 @@ daemon:
   port: 4110
   default_max_autonomous_hops: 6
   enforce_signatures: true
+  ttl_sweep_interval_seconds: 30
 
 ui:
   enabled: false

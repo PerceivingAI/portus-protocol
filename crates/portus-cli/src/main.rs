@@ -19,7 +19,8 @@ use portus_core::did::{
     did_to_public_key, generate_keypair, keypair_from_seed_hex, parse_signing_key_hex,
 };
 use portus_daemon::{
-    StateDaemon, StateDaemonOptions, bootstrap_node, load_node_config,
+    DEFAULT_TTL_SWEEP_INTERVAL_SECONDS, StateDaemon, StateDaemonOptions, bootstrap_node,
+    load_node_config,
 };
 use portus_sdk::{PortusClient, SdkError};
 use portus_storage::{DatabaseManager, FileKeyring};
@@ -78,6 +79,9 @@ enum Commands {
         port: u16,
         #[arg(long, default_value_t = false)]
         allow_local_admin_unlock: bool,
+        /// Background escalation TTL sweep interval in seconds (`0` disables sweeper; defaults to node config or 30s).
+        #[arg(long)]
+        ttl_sweep_seconds: Option<u64>,
     },
     /// Manage or start a standalone untrusted ADR-023 store-and-forward relay.
     Relay {
@@ -118,6 +122,21 @@ enum Commands {
     Agent {
         #[command(subcommand)]
         action: commands::AgentAction,
+    },
+    /// Human-in-the-loop Attention Deck inspection and zero-custody `ResolutionEnvelope` signing/resolution.
+    Deck {
+        #[command(subcommand)]
+        action: commands::DeckAction,
+    },
+    /// Role listing and PTO human/quorum/TTL hot-swap (`PUT /v1/roles/<role_uri>/humans`).
+    Role {
+        #[command(subcommand)]
+        action: commands::RoleAction,
+    },
+    /// Signed administrative actions (`ROLE_UPDATE`, `PEER_TRUST`, `KEY_ROTATE`) and audit log.
+    Admin {
+        #[command(subcommand)]
+        action: commands::AdminCliAction,
     },
     /// Local `SQLite` database inspection and export utilities.
     Db {
@@ -447,7 +466,7 @@ impl CliFailure {
     }
 }
 
-fn resolve_passphrase(flag: Option<String>) -> Result<zeroize::Zeroizing<String>, CliFailure> {
+pub(crate) fn resolve_passphrase(flag: Option<String>) -> Result<zeroize::Zeroizing<String>, CliFailure> {
     let pass = flag
         .or_else(|| std::env::var("PORTUS_KEYRING_PASSPHRASE").ok())
         .map(zeroize::Zeroizing::new)
@@ -543,6 +562,7 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             host,
             port,
             allow_local_admin_unlock,
+            ttl_sweep_seconds,
         } => {
             let pass = resolve_passphrase(passphrase)?;
             let db_mgr =
@@ -554,10 +574,18 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 .ok_or_else(|| CliFailure::runtime("Keyring missing 'root' key."))?;
             let root_sk = parse_signing_key_hex(&root.private_key_hex)
                 .map_err(|e| CliFailure::runtime(e.to_string()))?;
-            let org_ns = portus_storage::IdentityRepository::new(db_mgr.clone())
+            let id_repo = portus_storage::IdentityRepository::new(db_mgr.clone());
+            let org_ns = id_repo
                 .get_meta("org_namespace")
                 .map_err(|e| CliFailure::runtime(e.to_string()))?
                 .unwrap_or_else(|| "org://local".to_owned());
+            let configured_sweep = id_repo
+                .get_meta("ttl_sweep_interval_seconds")
+                .map_err(|e| CliFailure::runtime(e.to_string()))?
+                .and_then(|s| s.parse::<u64>().ok());
+            let sweep_secs = ttl_sweep_seconds
+                .or(configured_sweep)
+                .unwrap_or(DEFAULT_TTL_SWEEP_INTERVAL_SECONDS);
 
             let daemon = StateDaemon::new(
                 db_mgr,
@@ -568,6 +596,11 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                     ..StateDaemonOptions::default()
                 },
             );
+            let _ttl_sweeper = if sweep_secs > 0 {
+                Some(daemon.spawn_ttl_sweeper(std::time::Duration::from_secs(sweep_secs)))
+            } else {
+                None
+            };
             let cfg = PortusServerConfig {
                 org_namespace: org_ns,
                 node_did: root.did.clone(),
@@ -878,6 +911,9 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
         },
         Commands::Policy { action } => commands::run_policy_action(action),
         Commands::Agent { action } => commands::run_agent_action(action).await,
+        Commands::Deck { action } => commands::run_deck_action(action).await,
+        Commands::Role { action } => commands::run_role_action(action).await,
+        Commands::Admin { action } => commands::run_admin_action(action).await,
         Commands::Db { action } => commands::run_db_action(action),
         Commands::Skill { action } => commands::run_skill_action(action),
         Commands::Config {

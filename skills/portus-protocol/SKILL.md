@@ -104,6 +104,18 @@ portus-protocol agent query  --url http://127.0.0.1:8787 --actor-seed-hex <SEED>
 # Poll escalated/negotiating items or stream live events over WebSocket (/v1/stream)
 portus-protocol agent inbox --url http://127.0.0.1:8787 --token <TOKEN> --mode poll
 portus-protocol agent inbox --url http://127.0.0.1:8787 --token <TOKEN> --mode stream --limit 5
+
+# Attention Deck inspection & zero-custody human resolution
+portus-protocol deck list --url http://127.0.0.1:8787 --token <TOKEN> [--human-did <DID>] [--role-uri <ROLE>] [--urgency CRITICAL_INTERRUPT]
+portus-protocol deck show --url http://127.0.0.1:8787 --token <TOKEN> state://org/invoices/inv_1
+portus-protocol deck sign --state-uri state://org/invoices/inv_1 --action-id APPROVE_ONCE --keyring portus.keyring.json --key-id owner_human --out env.json
+portus-protocol deck resolve --url http://127.0.0.1:8787 --token <TOKEN> --envelope-file env.json
+
+# Role PTO hot-swap & signed admin actions / audit
+portus-protocol role list --url http://127.0.0.1:8787 --token <TOKEN>
+portus-protocol role hot-swap --url http://127.0.0.1:8787 --token <TOKEN> --role-uri role://org/ap --human-did <HUMAN_DID> --quorum 1 --escalation-ttl 24h --keyring portus.keyring.json --key-id root
+portus-protocol admin action --url http://127.0.0.1:8787 --token <TOKEN> --kind PEER_TRUST --target <PEER_DID> --payload-file peer.json --keyring portus.keyring.json --key-id root
+portus-protocol admin audit --url http://127.0.0.1:8787 --token <TOKEN> --limit 50
 ```
 
 ### 5. Query State, Ledgers & Pull-Sync from Peers

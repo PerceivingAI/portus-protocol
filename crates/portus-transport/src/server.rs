@@ -10,16 +10,16 @@ use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{Extensions, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use ed25519_dalek::SigningKey;
 use portus_core::PROTOCOL_VERSION;
 use portus_core::canonical::canonicalize_json;
 use portus_core::contracts::{
-    AdvertisedRoleManifest, AdvertisedSchemaManifest, IntentPacket, IntroductionToken,
-    NodeIdentityDocument, NodeKeyHistoryEntry, PeerTrustStatus, ResolutionEnvelope,
-    ResolvesToIntent, SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT,
+    A2HUrgency, AdminAction, AdminActionKind, AdvertisedRoleManifest, AdvertisedSchemaManifest,
+    IntentPacket, IntroductionToken, NodeIdentityDocument, NodeKeyHistoryEntry, PeerTrustStatus,
+    ResolutionEnvelope, ResolvesToIntent, SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT,
     SCHEMA_SCHEDULE_SLOT, SCHEMA_TASK_NEGOTIATION,
 };
 use portus_core::did::did_to_public_key;
@@ -29,7 +29,7 @@ use portus_core::signer::{
     IntroductionVerificationOptions, sign_node_identity, verify_introduction_token_value,
 };
 use portus_daemon::{
-    DaemonEvent, PacketProcessingOptions, ResolveEscalationParams, StateDaemon,
+    DaemonEvent, DeckFilter, PacketProcessingOptions, ResolveEscalationParams, StateDaemon,
 };
 use portus_storage::{PeerTrustRecord, StateObjectStatus};
 use serde::{Deserialize, Serialize};
@@ -246,7 +246,11 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         .route("/v1/state/{*uri}", get(handle_get_state))
         .route("/v1/deck", get(handle_get_deck))
         .route("/v1/deck/resolve", post(handle_resolve_deck))
+        .route("/v1/deck/{*uri}", get(handle_get_deck_card))
         .route("/v1/roles", get(handle_list_roles))
+        .route("/v1/roles/{*uri}", put(handle_put_role_humans))
+        .route("/v1/admin/action", post(handle_post_admin_action))
+        .route("/v1/admin/audit", get(handle_get_admin_audit))
         .route("/v1/metrics/attention", get(handle_attention_metrics))
         .route("/v1/stream", get(handle_ws_stream))
         .layer(middleware::from_fn_with_state(
@@ -807,10 +811,55 @@ async fn handle_get_state(
     }
 }
 
+#[derive(Deserialize)]
+struct DeckQuery {
+    #[serde(default)]
+    human_did: Option<String>,
+    #[serde(default)]
+    intermediary_agent_did: Option<String>,
+    #[serde(default)]
+    role_uri: Option<String>,
+    #[serde(default)]
+    urgency: Option<String>,
+}
+
+fn parse_urgency_filter(raw: &str) -> Option<A2HUrgency> {
+    match raw.to_ascii_uppercase().as_str() {
+        "CRITICAL_INTERRUPT" => Some(A2HUrgency::CriticalInterrupt),
+        "NEXT_BREAK" => Some(A2HUrgency::NextBreak),
+        "AMBIENT_DIGEST" => Some(A2HUrgency::AmbientDigest),
+        _ => None,
+    }
+}
+
+fn decode_percent_uri(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+            && let Ok(val) = u8::try_from((hi << 4) | lo)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| raw.to_owned())
+}
+
 async fn handle_get_deck(
     State(st): State<ServerState>,
     extensions: Extensions,
     headers: HeaderMap,
+    Query(q): Query<DeckQuery>,
 ) -> Response {
     if let Err(resp) = authorize_control_or_read(
         &headers,
@@ -820,14 +869,54 @@ async fn handle_get_deck(
     ) {
         return resp;
     }
-    let _ = st.daemon.expire_stale_escalations(&Utc::now().to_rfc3339());
-    match st
-        .daemon
-        .ledger
-        .list_state_objects(Some(StateObjectStatus::Escalated))
-    {
+    let urgency = match q.urgency.as_deref() {
+        None => None,
+        Some(raw) => {
+            let Some(parsed) = parse_urgency_filter(raw) else {
+                return error_response(
+                    PortusErrorCode::Validation,
+                    format!(
+                        "Invalid urgency filter '{raw}'. Expected CRITICAL_INTERRUPT, NEXT_BREAK, or AMBIENT_DIGEST."
+                    ),
+                );
+            };
+            Some(parsed)
+        }
+    };
+    let filter = DeckFilter {
+        human_did: q.human_did,
+        intermediary_agent_did: q.intermediary_agent_did,
+        role_uri: q.role_uri,
+        urgency,
+    };
+    match st.daemon.list_hydrated_deck(&filter, None) {
         Ok(cards) => json_ok(&json!({ "cards": cards })),
-        Err(e) => error_response(PortusErrorCode::Internal, e.to_string()),
+        Err(err) => error_response(err.code(), err.to_string()),
+    }
+}
+
+async fn handle_get_deck_card(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    Path(uri): Path<String>,
+) -> Response {
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+    let state_uri = decode_percent_uri(uri.trim_start_matches('/'));
+    match st.daemon.get_hydrated_deck_card(&state_uri, None) {
+        Ok(Some(card)) => json_ok(&card),
+        Ok(None) => error_response(
+            PortusErrorCode::NotFound,
+            format!("Escalated Attention Deck card '{state_uri}' not found."),
+        ),
+        Err(err) => error_response(err.code(), err.to_string()),
     }
 }
 
@@ -906,6 +995,178 @@ async fn handle_list_roles(
     }
     match st.daemon.roles.list_roles() {
         Ok(roles) => json_ok(&json!({ "roles": roles })),
+        Err(e) => error_response(PortusErrorCode::Internal, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AdminActionBody {
+    Wrapped { admin_action: AdminAction },
+    Direct(AdminAction),
+}
+
+impl AdminActionBody {
+    fn into_action(self) -> AdminAction {
+        match self {
+            Self::Wrapped { admin_action } | Self::Direct(admin_action) => admin_action,
+        }
+    }
+}
+
+fn extract_request_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.trim().is_empty())
+        .map_or_else(
+            || format!("req_{}", Utc::now().timestamp_nanos_opt().unwrap_or(0)),
+            ToOwned::to_owned,
+        )
+}
+
+async fn handle_put_role_humans(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    Path(uri): Path<String>,
+    body: Bytes,
+) -> Response {
+    if let Err(resp) = check_csrf_origin(&headers) {
+        return resp;
+    }
+    if body.len() > st.config.max_body_bytes {
+        return error_response(PortusErrorCode::Body, "Request body exceeds maximum size.");
+    }
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+
+    let trimmed = uri.trim_start_matches('/');
+    let Some(raw_role_uri) = trimmed.strip_suffix("/humans") else {
+        return error_response(
+            PortusErrorCode::NotFound,
+            format!("Route '/v1/roles/{trimmed}' not found; expected '/v1/roles/<role_uri>/humans'."),
+        );
+    };
+    let role_uri = decode_percent_uri(raw_role_uri);
+
+    let Ok(parsed) = serde_json::from_slice::<AdminActionBody>(&body) else {
+        return error_response(
+            PortusErrorCode::Validation,
+            "PUT /v1/roles/<role_uri>/humans requires a signed ROLE_UPDATE AdminAction JSON body.",
+        );
+    };
+    let action = parsed.into_action();
+    if action.action != AdminActionKind::RoleUpdate {
+        return error_response(
+            PortusErrorCode::Validation,
+            "PUT /v1/roles/<role_uri>/humans requires AdminAction action='ROLE_UPDATE'.",
+        );
+    }
+    if action.target != role_uri {
+        return error_response(
+            PortusErrorCode::Validation,
+            format!(
+                "AdminAction target '{}' does not match path role URI '{role_uri}'.",
+                action.target
+            ),
+        );
+    }
+
+    let req_id = extract_request_id(&headers);
+    match st.daemon.execute_admin_action(&action, &req_id, None) {
+        Ok(res) => json_ok(&json!({
+            "updated": true,
+            "role": res.get("role").cloned().unwrap_or(Value::Null),
+        })),
+        Err(err) => error_response(err.code(), err.to_string()),
+    }
+}
+
+async fn handle_post_admin_action(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Err(resp) = check_csrf_origin(&headers) {
+        return resp;
+    }
+    if body.len() > st.config.max_body_bytes {
+        return error_response(PortusErrorCode::Body, "Request body exceeds maximum size.");
+    }
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+
+    let Ok(parsed) = serde_json::from_slice::<AdminActionBody>(&body) else {
+        return error_response(
+            PortusErrorCode::Validation,
+            "Malformed AdminAction JSON request body.",
+        );
+    };
+    let action = parsed.into_action();
+    let req_id = extract_request_id(&headers);
+    match st.daemon.execute_admin_action(&action, &req_id, None) {
+        Ok(res) => json_ok(&json!({
+            "executed": true,
+            "result": res,
+        })),
+        Err(err) => error_response(err.code(), err.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct AdminAuditQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    actor_did: Option<String>,
+    #[serde(default)]
+    action: Option<String>,
+}
+
+async fn handle_get_admin_audit(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    Query(q): Query<AdminAuditQuery>,
+) -> Response {
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+    let limit = q.limit.unwrap_or(100).clamp(1, 1000);
+    match st.daemon.admin_audit.list_audit(limit) {
+        Ok(entries) => {
+            let filtered: Vec<_> = entries
+                .into_iter()
+                .filter(|e| {
+                    q.actor_did
+                        .as_deref()
+                        .is_none_or(|d| e.actor_did == d)
+                        && q.action
+                            .as_deref()
+                            .is_none_or(|a| e.action.eq_ignore_ascii_case(a))
+                })
+                .collect();
+            json_ok(&json!({ "entries": filtered }))
+        }
         Err(e) => error_response(PortusErrorCode::Internal, e.to_string()),
     }
 }

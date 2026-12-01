@@ -1060,3 +1060,492 @@ fn bootstrap_agent_mesh_persists_schemas_peers_and_intermediary_agent() {
         .unwrap_err();
     assert_eq!(bad_err.code().as_str(), "PORTUS-E-VALIDATION");
 }
+
+#[test]
+fn p0_pre_signature_envelope_guard_and_hardened_admin_rbac_and_hydrated_deck() {
+    let db = DatabaseManager::open_in_memory().unwrap();
+    let root = portus_core::did::generate_keypair();
+    let human_ap = portus_core::did::generate_keypair();
+    let human_founder = portus_core::did::generate_keypair();
+    let human_backup = portus_core::did::generate_keypair();
+    let agent = portus_core::did::generate_keypair();
+    let new_agent = portus_core::did::generate_keypair();
+    let peer = portus_core::did::generate_keypair();
+
+    let daemon = StateDaemon::new(
+        db,
+        StateDaemonOptions {
+            enforce_signatures: true,
+            org_root_public_key: Some(root.public_key_hex.clone()),
+            org_root_private_key: Some(root.signing_key()),
+            ..StateDaemonOptions::default()
+        },
+    );
+
+    let now_iso = Utc::now().to_rfc3339();
+    for (kp, t, name) in [
+        (&human_ap, ActorType::Human, "AP Human"),
+        (&human_founder, ActorType::Human, "Founder Human"),
+        (&human_backup, ActorType::Human, "Backup Human"),
+        (&agent, ActorType::Agent, "AP Agent"),
+    ] {
+        daemon
+            .actors
+            .upsert_actor(&ActorNode {
+                did: kp.did.clone(),
+                actor_type: t,
+                display_name: name.to_owned(),
+                public_key_ed25519: kp.public_key_hex.clone(),
+                routing_endpoint: format!("local://{name}"),
+                is_local: true,
+                active: true,
+                created_at: now_iso.clone(),
+            })
+            .unwrap();
+    }
+
+    let role_ap = sign_role_contract(
+        &RoleContract {
+            role_uri: "role://acme/ap".to_owned(),
+            org_namespace: "org://acme".to_owned(),
+            primary_agent_did: agent.did.clone(),
+            escalation_human_dids: vec![human_ap.did.clone()],
+            quorum_required: 1,
+            policy: RolePolicy {
+                allowed_namespaces: vec!["state://acme/invoices/*".to_owned()],
+                allowed_intents: vec![IntentVerb::Propose, IntentVerb::Commit, IntentVerb::Query],
+                max_autonomous_spend_usd: Some(500.0),
+                max_schedule_shift_minutes: None,
+                max_autonomous_hops: Some(6),
+                require_human_on_external_commit: false,
+                custom_cel_expression: None,
+                escalation_ttl: Some("1h".to_owned()),
+                escalation_ttl_seconds: Some(3600),
+                intermediary_agent_did: None,
+                advertise: Some(false),
+            },
+            updated_at: now_iso.clone(),
+            org_root_signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    let role_founder = sign_role_contract(
+        &RoleContract {
+            role_uri: "role://acme/founder".to_owned(),
+            org_namespace: "org://acme".to_owned(),
+            primary_agent_did: agent.did.clone(),
+            escalation_human_dids: vec![human_founder.did.clone()],
+            quorum_required: 1,
+            policy: RolePolicy {
+                allowed_namespaces: vec!["state://acme/*/*".to_owned()],
+                allowed_intents: vec![IntentVerb::Propose, IntentVerb::Commit, IntentVerb::Query],
+                max_autonomous_spend_usd: Some(5000.0),
+                max_schedule_shift_minutes: None,
+                max_autonomous_hops: Some(6),
+                require_human_on_external_commit: true,
+                custom_cel_expression: None,
+                escalation_ttl: None,
+                escalation_ttl_seconds: None,
+                intermediary_agent_did: None,
+                advertise: Some(false),
+            },
+            updated_at: now_iso.clone(),
+            org_root_signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    daemon.roles.upsert_role(&role_ap).unwrap();
+    daemon.roles.upsert_role(&role_founder).unwrap();
+
+    // 1. Forged ResolutionEnvelope MUST fail signature verification BEFORE state lookup (no 404 oracle)
+    let forged_env = ResolutionEnvelope {
+        state_uri: "state://acme/invoices/does_not_exist".to_owned(),
+        human_did: human_ap.did.clone(),
+        action_id: "APPROVE_ONCE".to_owned(),
+        resolves_to_intent: Some(ResolvesToIntent::Commit),
+        payload_override: None,
+        timestamp: now_iso.clone(),
+        signature: "A".repeat(86),
+    };
+    let forged_err = daemon
+        .resolve_escalation(&ResolveEscalationParams {
+            state_uri: forged_env.state_uri.clone(),
+            human_did: forged_env.human_did.clone(),
+            human_private_key: None,
+            resolution_envelope: Some(forged_env),
+            relayer_did: Some(root.did.clone()),
+            relayer_private_key: Some(root.signing_key()),
+            action_id: "APPROVE_ONCE".to_owned(),
+            resolves_to_intent: Some(ResolvesToIntent::Commit),
+            payload_override: None,
+            patch_op: None,
+            now_iso: Some(now_iso.clone()),
+        })
+        .unwrap_err();
+    assert_eq!(forged_err.code().as_str(), "PORTUS-E-SIGNATURE");
+
+    // 2. Escalate an invoice over spend cap -> verify hydrated deck card & filters
+    let now_epoch = Utc::now().timestamp();
+    let cap_tok = issue_capability_token(
+        &CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: role_ap.role_uri.clone(),
+            att: vec![CapabilityAttenuation {
+                with: "state://acme/invoices/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 60),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    let esc_pkt = sign_intent_packet(
+        &IntentPacket {
+            packet_id: "pkt_p0_esc_1".to_owned(),
+            protocol_version: "0.1.0".to_owned(),
+            timestamp: now_iso.clone(),
+            sender: PacketSender {
+                actor_did: agent.did.clone(),
+                on_behalf_of_role: role_ap.role_uri.clone(),
+                capability_token: cap_tok,
+            },
+            target: PacketTarget {
+                role_uri: Some(role_ap.role_uri.clone()),
+                actor_did: None,
+            },
+            state_context: StateContext {
+                state_uri: "state://acme/invoices/inv_p0_1".to_owned(),
+                parent_packet_id: None,
+                state_version: 1,
+                hop_count: 1,
+            },
+            intent: IntentVerb::Commit,
+            resolves_to_intent: None,
+            payload: PacketPayload {
+                schema_uri: SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+                patch_op: PatchOperation::Replace,
+                data: json!({
+                    "currency": "USD",
+                    "amount_usd_equivalent": 1500,
+                    "vendor_or_counterparty": "CloudCorp",
+                    "line_items": [{ "description": "GPU", "amount": 1500 }],
+                    "due_date": "2026-12-31T00:00:00Z"
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            },
+            gatekeeper: GatekeeperMetadata {
+                within_role_policy: true,
+                breach_reasons: None,
+                trust_proof: None,
+            },
+            a2h_presentation: None,
+            signature: String::new(),
+        },
+        &agent.signing_key(),
+    )
+    .unwrap();
+    let res = daemon
+        .process_packet(&esc_pkt, &PacketProcessingOptions::default())
+        .unwrap();
+    assert_eq!(res.state_object.status, StateObjectStatus::Escalated);
+
+    let cards = daemon
+        .list_hydrated_deck(
+            &portus_daemon::DeckFilter {
+                human_did: Some(human_ap.did.clone()),
+                role_uri: Some(role_ap.role_uri.clone()),
+                urgency: Some(portus_core::contracts::A2HUrgency::CriticalInterrupt),
+                intermediary_agent_did: None,
+            },
+            Some(&now_iso),
+        )
+        .unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].state.state_uri, "state://acme/invoices/inv_p0_1");
+    assert!(cards[0].a2h_presentation.is_some());
+    assert!(!cards[0].breach_reasons.is_empty());
+    assert_eq!(cards[0].quorum.required, 1);
+    assert!(cards[0].ttl.expires_at.is_some());
+
+    // Filtering by founder DID returns 0 cards
+    let empty = daemon
+        .list_hydrated_deck(
+            &portus_daemon::DeckFilter {
+                human_did: Some(human_founder.did.clone()),
+                ..portus_daemon::DeckFilter::default()
+            },
+            Some(&now_iso),
+        )
+        .unwrap();
+    assert!(empty.is_empty());
+
+    // 3. Hardened AdminAction RBAC:
+    // 3a. AP human CANNOT ROLE_UPDATE founder's role (cross-role escalation blocked)
+    let cross_role = sign_admin_action(
+        &AdminAction {
+            actor_did: human_ap.did.clone(),
+            action: AdminActionKind::RoleUpdate,
+            target: role_founder.role_uri.clone(),
+            payload: json!({
+                "escalation_human_dids": [human_ap.did.clone()],
+                "quorum_required": 1
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &human_ap.signing_key(),
+    )
+    .unwrap();
+    let err = daemon
+        .execute_admin_action(&cross_role, "req-cross", Some(&now_iso))
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "PORTUS-E-AUTH");
+
+    // 3b. Non-root human CANNOT execute PEER_TRUST or KEY_ROTATE
+    let non_root_peer = sign_admin_action(
+        &AdminAction {
+            actor_did: human_ap.did.clone(),
+            action: AdminActionKind::PeerTrust,
+            target: peer.did.clone(),
+            payload: json!({
+                "operation": "UPSERT",
+                "org_namespace": "org://partner"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &human_ap.signing_key(),
+    )
+    .unwrap();
+    assert_eq!(
+        daemon
+            .execute_admin_action(&non_root_peer, "req-peer-deny", Some(&now_iso))
+            .unwrap_err()
+            .code()
+            .as_str(),
+        "PORTUS-E-AUTH"
+    );
+
+    // 3c. AP human CAN ROLE_UPDATE own role including escalation_ttl
+    let own_role_update = sign_admin_action(
+        &AdminAction {
+            actor_did: human_ap.did.clone(),
+            action: AdminActionKind::RoleUpdate,
+            target: role_ap.role_uri.clone(),
+            payload: json!({
+                "escalation_human_dids": [human_ap.did.clone(), human_backup.did.clone()],
+                "quorum_required": 2,
+                "escalation_ttl": "4h"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &human_ap.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .execute_admin_action(&own_role_update, "req-role-ok", Some(&now_iso))
+        .unwrap();
+    let updated_ap = daemon.roles.get_role_by_uri(&role_ap.role_uri).unwrap().unwrap();
+    assert_eq!(updated_ap.quorum_required, 2);
+    assert_eq!(updated_ap.policy.escalation_ttl.as_deref(), Some("4h"));
+    assert_eq!(updated_ap.policy.escalation_ttl_seconds, Some(14_400));
+
+    // 3d. Root CAN execute PEER_TRUST and KEY_ROTATE
+    let root_peer = sign_admin_action(
+        &AdminAction {
+            actor_did: root.did.clone(),
+            action: AdminActionKind::PeerTrust,
+            target: peer.did.clone(),
+            payload: json!({
+                "operation": "UPSERT",
+                "org_namespace": "org://partner",
+                "mirror_grant": true
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .execute_admin_action(&root_peer, "req-peer-ok", Some(&now_iso))
+        .unwrap();
+    assert!(daemon.peer_trust.is_trusted_peer(&peer.did, &now_iso).unwrap());
+
+    let root_rotate = sign_admin_action(
+        &AdminAction {
+            actor_did: root.did.clone(),
+            action: AdminActionKind::KeyRotate,
+            target: agent.did.clone(),
+            payload: json!({
+                "new_did": new_agent.did.clone(),
+                "new_public_key_hex": new_agent.public_key_hex.clone()
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .execute_admin_action(&root_rotate, "req-rot-ok", Some(&now_iso))
+        .unwrap();
+    assert!(!daemon.actors.get_actor_by_did(&agent.did).unwrap().unwrap().active);
+    assert!(daemon.actors.get_actor_by_did(&new_agent.did).unwrap().unwrap().active);
+}
+
+#[tokio::test]
+async fn p0_background_ttl_sweeper_proactively_expires_escalated_state() {
+    let db = DatabaseManager::open_in_memory().unwrap();
+    let root = portus_core::did::generate_keypair();
+    let human = portus_core::did::generate_keypair();
+    let agent = portus_core::did::generate_keypair();
+    let daemon = StateDaemon::new(
+        db,
+        StateDaemonOptions {
+            enforce_signatures: false,
+            org_root_public_key: Some(root.public_key_hex.clone()),
+            org_root_private_key: Some(root.signing_key()),
+            ..StateDaemonOptions::default()
+        },
+    );
+    let old_iso = (Utc::now() - chrono::Duration::seconds(120)).to_rfc3339();
+    for (kp, t, name) in [
+        (&human, ActorType::Human, "Sweep Human"),
+        (&agent, ActorType::Agent, "Sweep Agent"),
+    ] {
+        daemon
+            .actors
+            .upsert_actor(&ActorNode {
+                did: kp.did.clone(),
+                actor_type: t,
+                display_name: name.to_owned(),
+                public_key_ed25519: kp.public_key_hex.clone(),
+                routing_endpoint: format!("local://{name}"),
+                is_local: true,
+                active: true,
+                created_at: old_iso.clone(),
+            })
+            .unwrap();
+    }
+    daemon
+        .roles
+        .upsert_role(&RoleContract {
+            role_uri: "role://acme/sweep".to_owned(),
+            org_namespace: "org://acme".to_owned(),
+            primary_agent_did: agent.did.clone(),
+            escalation_human_dids: vec![human.did.clone()],
+            quorum_required: 1,
+            policy: RolePolicy {
+                allowed_namespaces: vec!["state://acme/sweep/*".to_owned()],
+                allowed_intents: vec![IntentVerb::Propose, IntentVerb::Commit],
+                max_autonomous_spend_usd: Some(100.0),
+                max_schedule_shift_minutes: None,
+                max_autonomous_hops: Some(6),
+                require_human_on_external_commit: false,
+                custom_cel_expression: None,
+                escalation_ttl: Some("10s".to_owned()),
+                escalation_ttl_seconds: Some(10),
+                intermediary_agent_did: None,
+                advertise: Some(false),
+            },
+            updated_at: old_iso.clone(),
+            org_root_signature: "unsigned".to_owned(),
+        })
+        .unwrap();
+
+    let pkt = IntentPacket {
+        packet_id: "pkt_sweep_1".to_owned(),
+        protocol_version: "0.1.0".to_owned(),
+        timestamp: old_iso.clone(),
+        sender: PacketSender {
+            actor_did: agent.did.clone(),
+            on_behalf_of_role: "role://acme/sweep".to_owned(),
+            capability_token: "test".to_owned(),
+        },
+        target: PacketTarget {
+            role_uri: Some("role://acme/sweep".to_owned()),
+            actor_did: None,
+        },
+        state_context: StateContext {
+            state_uri: "state://acme/sweep/item_1".to_owned(),
+            parent_packet_id: None,
+            state_version: 1,
+            hop_count: 1,
+        },
+        intent: IntentVerb::Commit,
+        resolves_to_intent: None,
+        payload: PacketPayload {
+            schema_uri: SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+            patch_op: PatchOperation::Replace,
+            data: json!({
+                "currency": "USD",
+                "amount_usd_equivalent": 500,
+                "vendor_or_counterparty": "LateVendor",
+                "line_items": [{ "description": "Item", "amount": 500 }],
+                "due_date": "2026-12-31T00:00:00Z"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        },
+        gatekeeper: GatekeeperMetadata {
+            within_role_policy: true,
+            breach_reasons: None,
+            trust_proof: None,
+        },
+        a2h_presentation: None,
+        signature: "unsigned".to_owned(),
+    };
+    daemon
+        .process_packet(
+            &pkt,
+            &PacketProcessingOptions {
+                now_iso: Some(old_iso),
+                ..PacketProcessingOptions::default()
+            },
+        )
+        .unwrap();
+
+    let mut rx = daemon.events.subscribe();
+    let handle = daemon.spawn_ttl_sweeper(std::time::Duration::from_secs(1));
+    let evt = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+        .await
+        .expect("sweeper should emit rejection event")
+        .expect("broadcast channel should stay open");
+    handle.abort();
+
+    assert!(matches!(evt, portus_daemon::DaemonEvent::PacketRejected { .. }));
+    let st = daemon
+        .ledger
+        .get_state_object("state://acme/sweep/item_1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(st.status, StateObjectStatus::Rejected);
+}

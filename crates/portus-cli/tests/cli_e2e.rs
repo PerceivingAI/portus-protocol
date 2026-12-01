@@ -410,5 +410,47 @@ fn cli_phase5_peer_schema_db_capability_and_policy_commands() {
     let installed_text = std::fs::read_to_string(&installed_file).unwrap();
     assert!(installed_text.contains("name: portus-protocol"));
 
+    // 8. `portus-protocol deck sign` using encrypted keyring + key-id and writing --out envelope file
+    let env_file = tmp.join("resolution_envelope.json");
+    let deck_sign = Command::new(portus_bin())
+        .env("PORTUS_KEYRING_PASSPHRASE", "test-passphrase-123")
+        .args([
+            "deck",
+            "sign",
+            "--state-uri",
+            "state://personal/work/inv_1",
+            "--action-id",
+            "APPROVE_ONCE",
+            "--intent",
+            "COMMIT",
+            "--keyring",
+        ])
+        .arg(&keyring_path)
+        .args(["--key-id", "owner_human", "--out"])
+        .arg(&env_file)
+        .output()
+        .unwrap();
+    assert_eq!(
+        deck_sign.status.code(),
+        Some(0),
+        "deck sign failed: {}",
+        String::from_utf8_lossy(&deck_sign.stdout)
+    );
+    let sign_json: Value = serde_json::from_slice(&deck_sign.stdout).unwrap();
+    assert_eq!(sign_json.get("ok").and_then(Value::as_bool), Some(true));
+    assert!(env_file.exists());
+    let env_text = std::fs::read_to_string(&env_file).unwrap();
+    let env_val: Value = serde_json::from_str(&env_text).unwrap();
+    assert_eq!(
+        env_val.get("action_id").and_then(Value::as_str),
+        Some("APPROVE_ONCE")
+    );
+    assert!(
+        env_val
+            .get("signature")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.len() == 86)
+    );
+
     let _ = std::fs::remove_dir_all(&tmp);
 }

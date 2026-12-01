@@ -8,28 +8,32 @@ use chrono::Utc;
 use clap::Subcommand;
 use portus_core::capability::{decode_capability_token, issue_capability_token};
 use portus_core::contracts::{
-    CapabilityClaim, IntroductionToken, PatchOperation, PeerTrustStatus, RolePolicy,
-    SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT, SCHEMA_SCHEDULE_SLOT,
-    SCHEMA_TASK_NEGOTIATION,
+    AdminAction, AdminActionKind, CapabilityClaim, IntroductionToken, PatchOperation,
+    PeerTrustStatus, ResolutionEnvelope, ResolvesToIntent, RolePolicy, SCHEMA_DELIVERABLE_HANDOFF,
+    SCHEMA_FINANCIAL_COMMITMENT, SCHEMA_SCHEDULE_SLOT, SCHEMA_TASK_NEGOTIATION,
 };
-use portus_core::did::{did_to_public_key, keypair_from_seed_hex};
+use portus_core::did::{did_to_public_key, keypair_from_seed_hex, parse_signing_key_hex};
 use portus_core::json_schema::{
     task_negotiation_json_schema, validate_against_json_schema, validate_builtin_core_payload,
     validate_declarative_json_schema_definition,
 };
-use portus_core::signer::sign_introduction_token;
+use portus_core::signer::{
+    sign_admin_action, sign_introduction_token, sign_resolution_envelope,
+};
 use portus_core::validation::{
-    is_valid_did, is_valid_org_uri, is_valid_peer_endpoint_url, is_valid_schema_uri,
+    is_valid_did, is_valid_org_uri, is_valid_peer_endpoint_url, is_valid_role_uri,
+    is_valid_schema_uri, is_valid_state_uri,
 };
 use portus_policy::{PolicySimulationEntry, simulate_policy_against_ledger};
 use portus_sdk::{AgentClient, AgentInbox, PortusClient};
 use portus_storage::{
-    ActorRepository, DatabaseManager, IdentityRepository, PeerTrustRecord, PeerTrustRepository,
-    RoleRepository, SchemaRepository, StateLedgerRepository, StateObjectStatus,
+    ActorRepository, DatabaseManager, FileKeyring, IdentityRepository, PeerTrustRecord,
+    PeerTrustRepository, RoleRepository, SchemaRepository, StateLedgerRepository,
+    StateObjectStatus,
 };
 use serde_json::{Map, Value, json};
 
-use crate::CliFailure;
+use crate::{CliFailure, resolve_passphrase};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PolicyAction {
@@ -187,6 +191,154 @@ pub(crate) enum SkillAction {
         /// Explicit target skills root directory (e.g. `~/.agents/skills` or `~/.claude/skills`).
         #[arg(long)]
         dir: Option<std::path::PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DeckAction {
+    /// List hydrated escalated cards on the Attention Deck (`GET /v1/deck`).
+    List {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long)]
+        human_did: Option<String>,
+        #[arg(long)]
+        intermediary_agent_did: Option<String>,
+        #[arg(long)]
+        role_uri: Option<String>,
+        #[arg(long)]
+        urgency: Option<String>,
+    },
+    /// Show a single hydrated Attention Deck card (`GET /v1/deck/<state_uri>`).
+    Show {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        state_uri: String,
+    },
+    /// Offline-sign a zero-custody `ResolutionEnvelope` JSON document.
+    Sign {
+        #[arg(long)]
+        state_uri: String,
+        #[arg(long)]
+        action_id: String,
+        #[arg(long)]
+        intent: Option<String>,
+        #[arg(long)]
+        override_file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        human_seed_hex: Option<String>,
+        #[arg(long)]
+        keyring: Option<std::path::PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
+    /// Resolve an escalated Attention Deck card via signed `ResolutionEnvelope` (`POST /v1/deck/resolve`).
+    Resolve {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long)]
+        envelope_file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        state_uri: Option<String>,
+        #[arg(long)]
+        action_id: Option<String>,
+        #[arg(long)]
+        intent: Option<String>,
+        #[arg(long)]
+        override_file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        human_seed_hex: Option<String>,
+        #[arg(long)]
+        keyring: Option<std::path::PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum RoleAction {
+    /// List roles on a running Portus node (`GET /v1/roles`).
+    List {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+    },
+    /// Hot-swap escalation humans, quorum, and optional TTL via signed `ROLE_UPDATE` (`PUT /v1/roles/<role_uri>/humans`).
+    HotSwap {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long = "human-did", required = true)]
+        human_dids: Vec<String>,
+        #[arg(long)]
+        quorum: Option<u32>,
+        /// Duration string (e.g. `24h`, `30m`) or `none`/`clear` to remove TTL.
+        #[arg(long)]
+        escalation_ttl: Option<String>,
+        #[arg(long)]
+        actor_seed_hex: Option<String>,
+        #[arg(long)]
+        keyring: Option<std::path::PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AdminCliAction {
+    /// Execute a signed `AdminAction` (`ROLE_UPDATE`, `PEER_TRUST`, `KEY_ROTATE`) via `POST /v1/admin/action`.
+    Action {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long)]
+        action_file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long)]
+        target: Option<String>,
+        #[arg(long)]
+        payload_file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        actor_seed_hex: Option<String>,
+        #[arg(long)]
+        keyring: Option<std::path::PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
+    },
+    /// Query the signed admin audit log (`GET /v1/admin/audit`).
+    Audit {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        #[arg(long)]
+        actor_did: Option<String>,
+        #[arg(long)]
+        action: Option<String>,
     },
 }
 
@@ -922,6 +1074,397 @@ pub(crate) fn run_skill_action(action: SkillAction) -> Result<Value, CliFailure>
                 "name": "portus-protocol",
                 "installed_paths": paths,
             }))
+        }
+    }
+}
+
+fn resolve_signing_identity(
+    seed_hex: Option<String>,
+    keyring_path: Option<std::path::PathBuf>,
+    key_id: Option<String>,
+    passphrase: Option<String>,
+    seed_flag_name: &str,
+) -> Result<(String, ed25519_dalek::SigningKey), CliFailure> {
+    if let Some(seed) = seed_hex {
+        if keyring_path.is_some() || key_id.is_some() {
+            return Err(CliFailure::validation(format!(
+                "Specify either {seed_flag_name} OR --keyring + --key-id, not both."
+            )));
+        }
+        let kp = keypair_from_seed_hex(&seed).map_err(|e| CliFailure::validation(e.to_string()))?;
+        return Ok((kp.did.clone(), kp.signing_key()));
+    }
+
+    let (Some(kr_path), Some(kid)) = (keyring_path, key_id) else {
+        return Err(CliFailure::validation(format!(
+            "Provide signing credentials via {seed_flag_name} or --keyring <PATH> --key-id <ID>."
+        )));
+    };
+    let pass = resolve_passphrase(passphrase)?;
+    let kr = FileKeyring::load(&kr_path, pass.as_str())
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    let rec = kr.get_key(&kid).ok_or_else(|| {
+        CliFailure::validation(format!(
+            "Key ID '{kid}' not found in keyring '{}'.",
+            kr_path.display()
+        ))
+    })?;
+    let sk = parse_signing_key_hex(&rec.private_key_hex)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok((rec.did.clone(), sk))
+}
+
+fn parse_resolves_to_intent(raw: &str) -> Result<ResolvesToIntent, CliFailure> {
+    ResolvesToIntent::from_wire(&raw.to_ascii_uppercase()).ok_or_else(|| {
+        CliFailure::validation(format!(
+            "Invalid --intent '{raw}'. Expected COMMIT, PROPOSE, or REJECT."
+        ))
+    })
+}
+
+fn parse_admin_action_kind(raw: &str) -> Result<AdminActionKind, CliFailure> {
+    match raw.to_ascii_uppercase().as_str() {
+        "ROLE_UPDATE" => Ok(AdminActionKind::RoleUpdate),
+        "PEER_TRUST" => Ok(AdminActionKind::PeerTrust),
+        "KEY_ROTATE" => Ok(AdminActionKind::KeyRotate),
+        _ => Err(CliFailure::validation(format!(
+            "Invalid --kind '{raw}'. Expected ROLE_UPDATE, PEER_TRUST, or KEY_ROTATE."
+        ))),
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFailure> {
+    match action {
+        DeckAction::List {
+            url,
+            token,
+            human_did,
+            intermediary_agent_did,
+            role_uri,
+            urgency,
+        } => {
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .get_deck_filtered(
+                    human_did.as_deref(),
+                    intermediary_agent_did.as_deref(),
+                    role_uri.as_deref(),
+                    urgency.as_deref(),
+                )
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        DeckAction::Show {
+            url,
+            token,
+            state_uri,
+        } => {
+            if !is_valid_state_uri(&state_uri) {
+                return Err(CliFailure::validation(format!(
+                    "Invalid state URI '{state_uri}'."
+                )));
+            }
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .get_deck_card(&state_uri)
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        DeckAction::Sign {
+            state_uri,
+            action_id,
+            intent,
+            override_file,
+            human_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+            out,
+        } => {
+            if !is_valid_state_uri(&state_uri) {
+                return Err(CliFailure::validation(format!(
+                    "Invalid state URI '{state_uri}'."
+                )));
+            }
+            let resolves_to_intent = intent.as_deref().map(parse_resolves_to_intent).transpose()?;
+            let payload_override = override_file
+                .as_deref()
+                .map(read_json_object)
+                .transpose()?;
+            let (human_did, human_sk) = resolve_signing_identity(
+                human_seed_hex,
+                keyring,
+                key_id,
+                passphrase,
+                "--human-seed-hex",
+            )?;
+            let signed = sign_resolution_envelope(
+                &ResolutionEnvelope {
+                    state_uri,
+                    human_did,
+                    action_id,
+                    resolves_to_intent,
+                    payload_override,
+                    timestamp: Utc::now().to_rfc3339(),
+                    signature: String::new(),
+                },
+                &human_sk,
+            )
+            .map_err(|e| CliFailure::validation(e.to_string()))?;
+            let env_val =
+                serde_json::to_value(&signed).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            if let Some(out_path) = out {
+                let pretty = serde_json::to_string_pretty(&env_val)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                fs::write(&out_path, pretty).map_err(|e| {
+                    CliFailure::runtime(format!("Failed to write '{}': {e}", out_path.display()))
+                })?;
+                return Ok(json!({
+                    "ok": true,
+                    "written_to": out_path.display().to_string(),
+                    "resolution_envelope": env_val,
+                }));
+            }
+            Ok(json!({
+                "ok": true,
+                "resolution_envelope": env_val,
+            }))
+        }
+        DeckAction::Resolve {
+            url,
+            token,
+            envelope_file,
+            state_uri,
+            action_id,
+            intent,
+            override_file,
+            human_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+        } => {
+            let envelope = if let Some(env_path) = envelope_file {
+                let raw = fs::read_to_string(&env_path).map_err(|e| {
+                    CliFailure::validation(format!("Failed to read '{}': {e}", env_path.display()))
+                })?;
+                let val: Value = serde_json::from_str(&raw).map_err(|e| {
+                    CliFailure::validation(format!("Invalid JSON in '{}': {e}", env_path.display()))
+                })?;
+                let env_json = val
+                    .get("resolution_envelope")
+                    .cloned()
+                    .unwrap_or(val);
+                serde_json::from_value::<ResolutionEnvelope>(env_json).map_err(|e| {
+                    CliFailure::validation(format!("Invalid ResolutionEnvelope JSON: {e}"))
+                })?
+            } else {
+                let state_uri = state_uri.ok_or_else(|| {
+                    CliFailure::validation(
+                        "--state-uri is required unless --envelope-file is provided.",
+                    )
+                })?;
+                if !is_valid_state_uri(&state_uri) {
+                    return Err(CliFailure::validation(format!(
+                        "Invalid state URI '{state_uri}'."
+                    )));
+                }
+                let action_id = action_id.ok_or_else(|| {
+                    CliFailure::validation(
+                        "--action-id is required unless --envelope-file is provided.",
+                    )
+                })?;
+                let resolves_to_intent =
+                    intent.as_deref().map(parse_resolves_to_intent).transpose()?;
+                let payload_override = override_file
+                    .as_deref()
+                    .map(read_json_object)
+                    .transpose()?;
+                let (human_did, human_sk) = resolve_signing_identity(
+                    human_seed_hex,
+                    keyring,
+                    key_id,
+                    passphrase,
+                    "--human-seed-hex",
+                )?;
+                sign_resolution_envelope(
+                    &ResolutionEnvelope {
+                        state_uri,
+                        human_did,
+                        action_id,
+                        resolves_to_intent,
+                        payload_override,
+                        timestamp: Utc::now().to_rfc3339(),
+                        signature: String::new(),
+                    },
+                    &human_sk,
+                )
+                .map_err(|e| CliFailure::validation(e.to_string()))?
+            };
+
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .resolve_with_envelope(
+                    &envelope,
+                    envelope.resolves_to_intent,
+                    envelope.payload_override.clone(),
+                )
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+    }
+}
+
+pub(crate) async fn run_role_action(action: RoleAction) -> Result<Value, CliFailure> {
+    match action {
+        RoleAction::List { url, token } => {
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client.list_roles().await.map_err(CliFailure::from_sdk)
+        }
+        RoleAction::HotSwap {
+            url,
+            token,
+            role_uri,
+            human_dids,
+            quorum,
+            escalation_ttl,
+            actor_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+        } => {
+            if !is_valid_role_uri(&role_uri) {
+                return Err(CliFailure::validation(format!(
+                    "Invalid role URI '{role_uri}'."
+                )));
+            }
+            for did in &human_dids {
+                if !is_valid_did(did) {
+                    return Err(CliFailure::validation(format!(
+                        "Invalid --human-did '{did}'."
+                    )));
+                }
+            }
+            let (actor_did, actor_sk) = resolve_signing_identity(
+                actor_seed_hex,
+                keyring,
+                key_id,
+                passphrase,
+                "--actor-seed-hex",
+            )?;
+            let mut payload = Map::new();
+            payload.insert(
+                "escalation_human_dids".to_owned(),
+                Value::Array(human_dids.into_iter().map(Value::String).collect()),
+            );
+            if let Some(q) = quorum {
+                payload.insert("quorum_required".to_owned(), Value::from(q));
+            }
+            if let Some(ttl) = escalation_ttl {
+                if ttl.eq_ignore_ascii_case("clear") || ttl.eq_ignore_ascii_case("none") {
+                    payload.insert("escalation_ttl".to_owned(), Value::Null);
+                } else {
+                    payload.insert("escalation_ttl".to_owned(), Value::String(ttl));
+                }
+            }
+            let signed = sign_admin_action(
+                &AdminAction {
+                    actor_did,
+                    action: AdminActionKind::RoleUpdate,
+                    target: role_uri.clone(),
+                    payload,
+                    timestamp: Utc::now().to_rfc3339(),
+                    signature: String::new(),
+                },
+                &actor_sk,
+            )
+            .map_err(|e| CliFailure::validation(e.to_string()))?;
+
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .hot_swap_role_humans(&role_uri, &signed)
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+    }
+}
+
+pub(crate) async fn run_admin_action(action: AdminCliAction) -> Result<Value, CliFailure> {
+    match action {
+        AdminCliAction::Action {
+            url,
+            token,
+            action_file,
+            kind,
+            target,
+            payload_file,
+            actor_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+        } => {
+            let signed = if let Some(path) = action_file {
+                let raw = fs::read_to_string(&path).map_err(|e| {
+                    CliFailure::validation(format!("Failed to read '{}': {e}", path.display()))
+                })?;
+                let val: Value = serde_json::from_str(&raw).map_err(|e| {
+                    CliFailure::validation(format!("Invalid JSON in '{}': {e}", path.display()))
+                })?;
+                let action_val = val.get("admin_action").cloned().unwrap_or(val);
+                serde_json::from_value::<AdminAction>(action_val)
+                    .map_err(|e| CliFailure::validation(format!("Invalid AdminAction JSON: {e}")))?
+            } else {
+                let kind_str = kind.ok_or_else(|| {
+                    CliFailure::validation("--kind is required unless --action-file is provided.")
+                })?;
+                let action_kind = parse_admin_action_kind(&kind_str)?;
+                let target = target.ok_or_else(|| {
+                    CliFailure::validation("--target is required unless --action-file is provided.")
+                })?;
+                let payload = if let Some(pf) = payload_file {
+                    read_json_object(&pf)?
+                } else {
+                    Map::new()
+                };
+                let (actor_did, actor_sk) = resolve_signing_identity(
+                    actor_seed_hex,
+                    keyring,
+                    key_id,
+                    passphrase,
+                    "--actor-seed-hex",
+                )?;
+                sign_admin_action(
+                    &AdminAction {
+                        actor_did,
+                        action: action_kind,
+                        target,
+                        payload,
+                        timestamp: Utc::now().to_rfc3339(),
+                        signature: String::new(),
+                    },
+                    &actor_sk,
+                )
+                .map_err(|e| CliFailure::validation(e.to_string()))?
+            };
+
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .execute_admin_action(&signed)
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        AdminCliAction::Audit {
+            url,
+            token,
+            limit,
+            actor_did,
+            action,
+        } => {
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .list_admin_audit(Some(limit), actor_did.as_deref(), action.as_deref())
+                .await
+                .map_err(CliFailure::from_sdk)
         }
     }
 }

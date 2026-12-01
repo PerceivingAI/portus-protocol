@@ -82,6 +82,9 @@ pub struct NodeSection {
     pub display_name: Option<String>,
 }
 
+/// Default background escalation TTL sweep interval in seconds (`0` disables the sweeper).
+pub const DEFAULT_TTL_SWEEP_INTERVAL_SECONDS: u64 = 30;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DaemonSection {
@@ -99,6 +102,8 @@ pub struct DaemonSection {
     pub allow_local_admin_unlock: Option<bool>,
     #[serde(default)]
     pub rotated_key_grace_seconds: Option<u64>,
+    #[serde(default)]
+    pub ttl_sweep_interval_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -361,6 +366,11 @@ pub fn bootstrap_node(
     identity_repo.set_meta("org_namespace", &org_namespace)?;
     identity_repo.set_meta("root_did", &root_rec.did)?;
     identity_repo.set_meta("root_public_key", &root_rec.public_key_hex)?;
+    let ttl_sweep_secs = config
+        .daemon
+        .ttl_sweep_interval_seconds
+        .unwrap_or(DEFAULT_TTL_SWEEP_INTERVAL_SECONDS);
+    identity_repo.set_meta("ttl_sweep_interval_seconds", &ttl_sweep_secs.to_string())?;
     identity_repo.record_key_history(&KeyHistoryRecord {
         key_id: "root".to_owned(),
         did: root_rec.did.clone(),

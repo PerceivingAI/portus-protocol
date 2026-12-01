@@ -920,3 +920,206 @@ async fn ledger_page_export_and_pull_sync_end_to_end() {
 
     server_handle.abort();
 }
+
+#[tokio::test]
+async fn p0_hydrated_deck_and_admin_http_routes_end_to_end() {
+    let (root, agent, daemon, cfg) = setup_node(
+        "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "org://p0-http",
+        true,
+        100,
+    );
+    let human2 = keypair_from_seed_hex(
+        "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    )
+    .unwrap();
+    let now_iso = Utc::now().to_rfc3339();
+    daemon
+        .actors
+        .upsert_actor(&ActorNode {
+            did: human2.did.clone(),
+            actor_type: ActorType::Human,
+            display_name: "Backup Approver".to_owned(),
+            public_key_ed25519: human2.public_key_hex.clone(),
+            routing_endpoint: "deck://p0-http/backup".to_owned(),
+            is_local: true,
+            active: true,
+            created_at: now_iso.clone(),
+        })
+        .unwrap();
+
+    // Escalate a financial commitment (> $500 spend cap on role://p0-http/public-ap)
+    let now_epoch = Utc::now().timestamp();
+    let cap_tok = issue_capability_token(
+        &CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: "role://p0-http/public-ap".to_owned(),
+            att: vec![CapabilityAttenuation {
+                with: "state://p0-http/invoices/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 60),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    let state_uri = "state://p0-http/invoices/inv_deck_1";
+    let esc_pkt = sign_intent_packet(
+        &IntentPacket {
+            packet_id: "pkt_http_deck_1".to_owned(),
+            protocol_version: "0.1.0".to_owned(),
+            timestamp: now_iso.clone(),
+            sender: PacketSender {
+                actor_did: agent.did.clone(),
+                on_behalf_of_role: "role://p0-http/public-ap".to_owned(),
+                capability_token: cap_tok.clone(),
+            },
+            target: PacketTarget {
+                role_uri: Some("role://p0-http/public-ap".to_owned()),
+                actor_did: None,
+            },
+            state_context: StateContext {
+                state_uri: state_uri.to_owned(),
+                parent_packet_id: None,
+                state_version: 1,
+                hop_count: 1,
+            },
+            intent: IntentVerb::Commit,
+            resolves_to_intent: None,
+            payload: PacketPayload {
+                schema_uri: SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+                patch_op: PatchOperation::Replace,
+                data: json!({
+                    "currency": "USD",
+                    "amount_usd_equivalent": 2000,
+                    "vendor_or_counterparty": "BigVendor",
+                    "line_items": [{ "description": "Hardware", "amount": 2000 }],
+                    "due_date": "2026-12-31T00:00:00Z"
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            },
+            gatekeeper: GatekeeperMetadata {
+                within_role_policy: true,
+                breach_reasons: None,
+                trust_proof: None,
+            },
+            a2h_presentation: None,
+            signature: String::new(),
+        },
+        &agent.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .process_packet(&esc_pkt, &portus_daemon::PacketProcessingOptions::default())
+        .unwrap();
+
+    let app = build_node_router(daemon, cfg);
+
+    // 1. GET /v1/deck with urgency filter returns additive hydrated card
+    let deck_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/deck?urgency=CRITICAL_INTERRUPT&role_uri=role://p0-http/public-ap")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(deck_resp.status(), StatusCode::OK);
+    let deck_json = read_json(deck_resp).await;
+    let cards = deck_json.get("cards").unwrap().as_array().unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].get("state_uri").and_then(Value::as_str), Some(state_uri));
+    assert_eq!(
+        cards[0].pointer("/a2h_presentation/urgency").and_then(Value::as_str),
+        Some("CRITICAL_INTERRUPT")
+    );
+    assert_eq!(cards[0].pointer("/quorum/required").and_then(Value::as_u64), Some(1));
+
+    // 2. GET /v1/deck/<state_uri> returns single hydrated card
+    let card_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(format!("/v1/deck/{state_uri}"))
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(card_resp.status(), StatusCode::OK);
+    let card_json = read_json(card_resp).await;
+    assert_eq!(card_json.get("state_uri").and_then(Value::as_str), Some(state_uri));
+
+    // 3. PUT /v1/roles/role://p0-http/public-ap/humans with signed ROLE_UPDATE AdminAction
+    let role_action = portus_core::signer::sign_admin_action(
+        &portus_core::contracts::AdminAction {
+            actor_did: root.did.clone(),
+            action: portus_core::contracts::AdminActionKind::RoleUpdate,
+            target: "role://p0-http/public-ap".to_owned(),
+            payload: json!({
+                "escalation_human_dids": [human2.did.clone()],
+                "quorum_required": 1,
+                "escalation_ttl": "12h"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    let put_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/v1/roles/role://p0-http/public-ap/humans")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::from(serde_json::to_vec(&role_action).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_resp.status(), StatusCode::OK);
+    let put_json = read_json(put_resp).await;
+    assert_eq!(put_json.get("updated").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        put_json.pointer("/role/policy/escalation_ttl").and_then(Value::as_str),
+        Some("12h")
+    );
+
+    // 4. GET /v1/admin/audit returns the recorded ROLE_UPDATE audit entry
+    let audit_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/admin/audit?action=ROLE_UPDATE")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(audit_resp.status(), StatusCode::OK);
+    let audit_json = read_json(audit_resp).await;
+    let entries = audit_json.get("entries").unwrap().as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].get("result").and_then(Value::as_str), Some("ALLOWED"));
+}

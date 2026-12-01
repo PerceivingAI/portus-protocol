@@ -11,17 +11,19 @@ use portus_core::capability::{
     verify_capability_token_detailed,
 };
 use portus_core::contracts::{
-    ActorType, AdminAction, GatekeeperMetadata, IntentPacket, IntentVerb, PacketPayload,
-    PacketSender, PacketTarget, PatchOperation, ResolutionEnvelope, ResolvesToIntent, RoleContract,
+    A2HPresentationSpec, A2HUrgency, ActorNode, ActorType, AdminAction, AdminActionKind,
+    GatekeeperMetadata, IntentPacket, IntentVerb, PacketPayload, PacketSender, PacketTarget,
+    PatchOperation, PeerTrustStatus, ResolutionEnvelope, ResolvesToIntent, RoleContract,
     StateContext, TrustProof, TrustProofType,
 };
-use portus_core::did::{public_key_hex_to_did};
+use portus_core::did::{did_to_public_key, key_matches_did, public_key_hex_to_did};
 use portus_core::signer::{
     sign_intent_packet, sign_role_contract, verify_admin_action_value, verify_canonical_payload,
     verify_intent_packet_value, verify_resolution_envelope_value, verify_role_contract_value,
 };
 use portus_core::validation::{
-    parse_duration_to_seconds, validate_intent_packet_value,
+    is_valid_did, is_valid_org_uri, is_valid_peer_endpoint_url, parse_duration_to_seconds,
+    validate_intent_packet_value,
 };
 use portus_policy::{
     CapabilityNarrowBounds, PolicyEvaluationContext, PolicyEvaluationResult,
@@ -29,9 +31,11 @@ use portus_policy::{
 };
 use portus_storage::{
     ActorRepository, AdminAuditRecord, AdminAuditRepository, DatabaseManager, IdentityRepository,
-    IntentLedgerEntry, PeerTrustRepository, QuorumApprovalRecord, RoleRepository,
-    StateLedgerRepository, StateObjectRecord, StateObjectStatus,
+    IntentLedgerEntry, KeyHistoryRecord, KeyKind, PeerTrustRecord, PeerTrustRepository,
+    QuorumApprovalRecord, RoleRepository, StateLedgerRepository, StateObjectRecord,
+    StateObjectStatus,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -143,6 +147,51 @@ pub struct BearerCapabilityAuthResult {
     pub actor_did: Option<String>,
     pub role_uri: Option<String>,
     pub reason: Option<String>,
+}
+
+/// Quorum progress metadata for an escalated Attention Deck card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckQuorumStatus {
+    pub required: u32,
+    pub collected: usize,
+    pub approved_by_dids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_action_id: Option<String>,
+}
+
+/// Escalation TTL status metadata for an Attention Deck card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckTtlStatus {
+    pub escalated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_seconds: Option<i64>,
+}
+
+/// Additive hydrated Attention Deck card combining `StateObjectRecord` with A2H presentation,
+/// policy breach reasons, governing escalation humans, quorum progress, and TTL status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HydratedDeckCard {
+    #[serde(flatten)]
+    pub state: StateObjectRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub a2h_presentation: Option<A2HPresentationSpec>,
+    pub breach_reasons: Vec<String>,
+    pub escalation_human_dids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intermediary_agent_did: Option<String>,
+    pub quorum: DeckQuorumStatus,
+    pub ttl: DeckTtlStatus,
+}
+
+/// Query filters for `GET /v1/deck` and `StateDaemon::list_hydrated_deck`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct DeckFilter {
+    pub human_did: Option<String>,
+    pub intermediary_agent_did: Option<String>,
+    pub role_uri: Option<String>,
+    pub urgency: Option<A2HUrgency>,
 }
 
 /// Transactional Portus State Daemon composition root.
@@ -653,7 +702,7 @@ impl StateDaemon {
         let peer_record = self.peer_trust.get_peer(&packet.sender.actor_did)?;
         if claims_peer_trust
             && let Some(ref rec) = peer_record
-            && rec.status != portus_core::contracts::PeerTrustStatus::Trusted
+            && rec.status != PeerTrustStatus::Trusted
         {
             return Err(DaemonError::Trust(format!(
                 "Peer '{}' trust is {:?}.",
@@ -662,7 +711,7 @@ impl StateDaemon {
         }
 
         let is_trusted_peer = if let Some(ref rec) = peer_record {
-            rec.status == portus_core::contracts::PeerTrustStatus::Trusted
+            rec.status == PeerTrustStatus::Trusted
                 && rec.expires_at.as_deref().is_none_or(|exp| {
                     match (parse_rfc3339_utc(exp), parse_rfc3339_utc(&auth_now_iso)) {
                         (Some(exp_dt), Some(now_dt)) => exp_dt > now_dt,
@@ -886,6 +935,171 @@ impl StateDaemon {
         Ok(expired)
     }
 
+    /// Spawns a background `tokio` task that periodically expires stale `ESCALATED` states and
+    /// emits `DaemonEvent::PacketRejected` proactively.
+    #[must_use]
+    pub fn spawn_ttl_sweeper(
+        &self,
+        interval: std::time::Duration,
+    ) -> tokio::task::JoinHandle<()> {
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval.max(std::time::Duration::from_secs(1)));
+            // Skip immediate first tick so startup does not double-sweep.
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let now_iso = Utc::now().to_rfc3339();
+                let _ = daemon.expire_stale_escalations(&now_iso);
+            }
+        })
+    }
+
+    /// Lists escalated states on the Attention Deck hydrated with A2H presentation, breach reasons,
+    /// governing human DIDs, quorum progress, and TTL status, applying optional `filter`.
+    ///
+    /// # Errors
+    /// Returns `DaemonError` on storage failure.
+    pub fn list_hydrated_deck(
+        &self,
+        filter: &DeckFilter,
+        now_iso: Option<&str>,
+    ) -> Result<Vec<HydratedDeckCard>, DaemonError> {
+        let now_str = now_iso.map_or_else(|| Utc::now().to_rfc3339(), ToOwned::to_owned);
+        let _ = self.expire_stale_escalations(&now_str);
+        let escalated = self
+            .ledger
+            .list_state_objects(Some(StateObjectStatus::Escalated))?;
+        let mut cards = Vec::with_capacity(escalated.len());
+        for st in escalated {
+            if let Some(ref role_filter) = filter.role_uri
+                && &st.owner_role_uri != role_filter
+            {
+                continue;
+            }
+            let card = self.hydrate_deck_card(st, &now_str)?;
+            if let Some(ref human_filter) = filter.human_did
+                && !card.escalation_human_dids.iter().any(|d| d == human_filter)
+            {
+                continue;
+            }
+            if let Some(ref inter_filter) = filter.intermediary_agent_did
+                && card.intermediary_agent_did.as_deref() != Some(inter_filter.as_str())
+            {
+                continue;
+            }
+            if let Some(urgency_filter) = filter.urgency
+                && card.a2h_presentation.as_ref().map(|p| p.urgency) != Some(urgency_filter)
+            {
+                continue;
+            }
+            cards.push(card);
+        }
+        Ok(cards)
+    }
+
+    /// Fetches a single hydrated Attention Deck card if the state exists and is `ESCALATED`.
+    ///
+    /// # Errors
+    /// Returns `DaemonError` on storage failure.
+    pub fn get_hydrated_deck_card(
+        &self,
+        state_uri: &str,
+        now_iso: Option<&str>,
+    ) -> Result<Option<HydratedDeckCard>, DaemonError> {
+        let now_str = now_iso.map_or_else(|| Utc::now().to_rfc3339(), ToOwned::to_owned);
+        let _ = self.expire_stale_escalations(&now_str);
+        let Some(st) = self.ledger.get_state_object(state_uri)? else {
+            return Ok(None);
+        };
+        if st.status != StateObjectStatus::Escalated {
+            return Ok(None);
+        }
+        self.hydrate_deck_card(st, &now_str).map(Some)
+    }
+
+    fn hydrate_deck_card(
+        &self,
+        state: StateObjectRecord,
+        now_iso: &str,
+    ) -> Result<HydratedDeckCard, DaemonError> {
+        let role = self.roles.get_role_by_uri(&state.owner_role_uri)?;
+        let cycle = self.ledger.get_active_escalation_cycle_info(&state.state_uri)?;
+        let history = self.ledger.get_ledger_history(&state.state_uri)?;
+
+        let root_escalation_packet_id = cycle
+            .as_ref()
+            .map_or_else(|| state.last_packet_id.clone(), |c| c.root_escalation_packet_id.clone());
+        let escalated_at = cycle
+            .as_ref()
+            .map_or_else(|| state.updated_at.clone(), |c| c.escalated_at.clone());
+
+        let a2h_presentation = history
+            .last()
+            .and_then(|e| e.a2h_presentation.clone())
+            .or_else(|| cycle.as_ref().and_then(|c| c.a2h_presentation.clone()));
+
+        let breach_reasons = history
+            .iter()
+            .rev()
+            .find(|e| e.packet_id == root_escalation_packet_id)
+            .or_else(|| history.last())
+            .and_then(|e| e.gatekeeper.breach_reasons.clone())
+            .unwrap_or_default();
+
+        let approvals: Vec<QuorumApprovalRecord> = self
+            .ledger
+            .get_quorum_approvals(&state.state_uri, &root_escalation_packet_id)?
+            .into_iter()
+            .filter(|a| a.resolves_to_intent == ResolvesToIntent::Commit)
+            .collect();
+        let locked_action_id = approvals.first().map(|a| a.action_id.clone());
+        let approved_by_dids: Vec<String> = approvals.into_iter().map(|a| a.human_did).collect();
+
+        let (escalation_human_dids, intermediary_agent_did, quorum_required, ttl_secs) =
+            if let Some(ref r) = role {
+                (
+                    r.escalation_human_dids.clone(),
+                    r.policy.intermediary_agent_did.clone(),
+                    r.quorum_required,
+                    resolve_policy_ttl_seconds(&r.policy),
+                )
+            } else {
+                (Vec::new(), None, 1, None)
+            };
+
+        let (expires_at, remaining_seconds) = if let Some(secs) = ttl_secs
+            && let (Some(base_dt), Some(now_dt)) =
+                (parse_rfc3339_utc(&escalated_at), parse_rfc3339_utc(now_iso))
+        {
+            #[allow(clippy::cast_possible_wrap)]
+            let exp_dt = base_dt + Duration::seconds(secs as i64);
+            let rem = (exp_dt - now_dt).num_seconds().max(0);
+            (Some(exp_dt.to_rfc3339()), Some(rem))
+        } else {
+            (None, None)
+        };
+
+        Ok(HydratedDeckCard {
+            state,
+            a2h_presentation,
+            breach_reasons,
+            escalation_human_dids,
+            intermediary_agent_did,
+            quorum: DeckQuorumStatus {
+                required: quorum_required,
+                collected: approved_by_dids.len(),
+                approved_by_dids,
+                locked_action_id,
+            },
+            ttl: DeckTtlStatus {
+                escalated_at,
+                expires_at,
+                remaining_seconds,
+            },
+        })
+    }
+
     fn cancel_expired_escalation(
         &self,
         state_obj: &StateObjectRecord,
@@ -981,6 +1195,77 @@ impl StateDaemon {
         &self,
         params: &ResolveEscalationParams,
     ) -> Result<ProcessPacketResult, DaemonError> {
+        let now_iso = params
+            .now_iso
+            .clone()
+            .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+        // Defense-in-depth: verify external ResolutionEnvelope fields, timestamp window, and
+        // Ed25519 signature BEFORE any state/role/TTL lookup or mutation to eliminate
+        // pre-signature enumeration oracles and unauthenticated TTL writes.
+        let preverified_envelope = if params.human_private_key.is_none() {
+            let env = params.resolution_envelope.as_ref().ok_or_else(|| {
+                DaemonError::Authentication(format!(
+                    "Resolving '{}' requires either human_private_key or a signed resolution_envelope.",
+                    params.state_uri
+                ))
+            })?;
+            if env.state_uri != params.state_uri
+                || env.human_did != params.human_did
+                || env.action_id != params.action_id
+            {
+                return Err(DaemonError::Validation(
+                    "ResolutionEnvelope fields do not match the requested resolution parameters."
+                        .to_owned(),
+                ));
+            }
+            if let (Some(req_intent), Some(env_intent)) =
+                (params.resolves_to_intent, env.resolves_to_intent)
+                && req_intent != env_intent
+            {
+                return Err(DaemonError::Validation(
+                    "ResolutionEnvelope resolves_to_intent does not match request parameter."
+                        .to_owned(),
+                ));
+            }
+            if let Some(ref req_ov) = params.payload_override
+                && env.payload_override.as_ref() != Some(req_ov)
+            {
+                return Err(DaemonError::Validation(
+                    "ResolutionEnvelope payload_override does not match request parameter."
+                        .to_owned(),
+                ));
+            }
+            let (Some(env_dt), Some(now_dt)) =
+                (parse_rfc3339_utc(&env.timestamp), parse_rfc3339_utc(&now_iso))
+            else {
+                return Err(DaemonError::Validation(
+                    "Invalid ResolutionEnvelope timestamp.".to_owned(),
+                ));
+            };
+            if (now_dt - env_dt).num_seconds().abs() > MAX_ENVELOPE_AGE_SECONDS {
+                return Err(DaemonError::Authentication(
+                    "ResolutionEnvelope timestamp is outside the allowed 5-minute window."
+                        .to_owned(),
+                ));
+            }
+            let env_val = serde_json::to_value(env)
+                .map_err(|e| DaemonError::Validation(e.to_string()))?;
+            let human_pk = self
+                .actors
+                .get_actor_by_did(&env.human_did)?
+                .map_or_else(|| env.human_did.clone(), |a| a.public_key_ed25519);
+            if !verify_resolution_envelope_value(&env_val, &human_pk) {
+                return Err(DaemonError::Signature(format!(
+                    "ResolutionEnvelope signature verification failed for '{}'.",
+                    env.human_did
+                )));
+            }
+            Some((env, env_val, env_dt, now_dt))
+        } else {
+            None
+        };
+
         let human = self.actors.get_actor_by_did(&params.human_did)?;
         if !human.is_some_and(|h| h.actor_type == ActorType::Human && h.active) {
             return Err(DaemonError::Authentication(format!(
@@ -989,10 +1274,6 @@ impl StateDaemon {
             )));
         }
 
-        let now_iso = params
-            .now_iso
-            .clone()
-            .unwrap_or_else(|| Utc::now().to_rfc3339());
         let existing_state = self
             .ledger
             .get_state_object(&params.state_uri)?
@@ -1056,28 +1337,9 @@ impl StateDaemon {
             }
         }
 
-        // When resolving via a signed ResolutionEnvelope, bind intent and payload_override
-        // strictly to the signed envelope so an untrusted relayer cannot tamper with them.
-        let effective_payload_override = if params.human_private_key.is_none()
-            && let Some(ref env) = params.resolution_envelope
-        {
-            if let (Some(req_intent), Some(env_intent)) =
-                (params.resolves_to_intent, env.resolves_to_intent)
-                && req_intent != env_intent
-            {
-                return Err(DaemonError::Validation(
-                    "ResolutionEnvelope resolves_to_intent does not match request parameter."
-                        .to_owned(),
-                ));
-            }
-            if let Some(ref req_ov) = params.payload_override
-                && env.payload_override.as_ref() != Some(req_ov)
-            {
-                return Err(DaemonError::Validation(
-                    "ResolutionEnvelope payload_override does not match request parameter."
-                        .to_owned(),
-                ));
-            }
+        // When resolving via a signed ResolutionEnvelope, payload_override is already
+        // verified to match the signed envelope above.
+        let effective_payload_override = if let Some((env, _, _, _)) = &preverified_envelope {
             env.payload_override.clone()
         } else {
             params.payload_override.clone()
@@ -1257,46 +1519,12 @@ impl StateDaemon {
                 let sig = signed.signature.clone();
                 (signed, sig, None)
             } else {
-                let env = params.resolution_envelope.as_ref().ok_or_else(|| {
+                let (env, env_val, env_dt, now_dt) = preverified_envelope.ok_or_else(|| {
                     DaemonError::Authentication(format!(
                         "Resolving '{}' requires either human_private_key or a signed resolution_envelope.",
                         params.state_uri
                     ))
                 })?;
-                if env.state_uri != params.state_uri
-                    || env.human_did != params.human_did
-                    || env.action_id != params.action_id
-                {
-                    return Err(DaemonError::Validation(
-                        "ResolutionEnvelope fields do not match the requested resolution parameters."
-                            .to_owned(),
-                    ));
-                }
-                let (Some(env_dt), Some(now_dt)) =
-                    (parse_rfc3339_utc(&env.timestamp), parse_rfc3339_utc(&now_iso))
-                else {
-                    return Err(DaemonError::Validation(
-                        "Invalid ResolutionEnvelope timestamp.".to_owned(),
-                    ));
-                };
-                if (now_dt - env_dt).num_seconds().abs() > MAX_ENVELOPE_AGE_SECONDS {
-                    return Err(DaemonError::Authentication(
-                        "ResolutionEnvelope timestamp is outside the allowed 5-minute window."
-                            .to_owned(),
-                    ));
-                }
-                let env_val = serde_json::to_value(env)
-                    .map_err(|e| DaemonError::Validation(e.to_string()))?;
-                let human_pk = self
-                    .actors
-                    .get_actor_by_did(&env.human_did)?
-                    .map_or_else(|| env.human_did.clone(), |a| a.public_key_ed25519);
-                if !verify_resolution_envelope_value(&env_val, &human_pk) {
-                    return Err(DaemonError::Signature(format!(
-                        "ResolutionEnvelope signature verification failed for '{}'.",
-                        env.human_did
-                    )));
-                }
 
                 // Single-use replay receipt (covers future-skewed timestamps through full validity window)
                 let env_canon = canonicalize_json(&env_val)
@@ -1512,6 +1740,7 @@ impl StateDaemon {
     ///
     /// # Errors
     /// Returns `DaemonError` if validation, timestamp window, signature, or replay check fails.
+    #[allow(clippy::too_many_lines)]
     pub fn verify_and_record_admin_action(
         &self,
         action: &AdminAction,
@@ -1557,6 +1786,16 @@ impl StateDaemon {
         let actor_pk = if is_root {
             action.actor_did.clone()
         } else {
+            if matches!(
+                action.action,
+                AdminActionKind::PeerTrust | AdminActionKind::KeyRotate
+            ) {
+                record_denied("Action requires organization root authority.");
+                return Err(DaemonError::Authentication(format!(
+                    "Admin action '{action_str}' requires organization root authority ('{}' is not org root).",
+                    action.actor_did
+                )));
+            }
             let Some(actor) = self.actors.get_actor_by_did(&action.actor_did)? else {
                 record_denied("Admin actor is not registered.");
                 return Err(DaemonError::Authentication(format!(
@@ -1575,6 +1814,25 @@ impl StateDaemon {
             {
                 record_denied(&err.to_string());
                 return Err(err);
+            }
+            // For ROLE_UPDATE, non-root humans must be an existing escalation human on the target role.
+            let target_role = match self.get_verified_role(&action.target) {
+                Ok(r) => r,
+                Err(err) => {
+                    record_denied(&err.to_string());
+                    return Err(err);
+                }
+            };
+            if !target_role
+                .escalation_human_dids
+                .iter()
+                .any(|d| d == &action.actor_did)
+            {
+                record_denied("Human actor is not an authorized escalation human for target role.");
+                return Err(DaemonError::Authentication(format!(
+                    "Admin actor '{}' is not an authorized escalation human for role '{}'.",
+                    action.actor_did, action.target
+                )));
             }
             actor.public_key_ed25519
         };
@@ -1613,6 +1871,347 @@ impl StateDaemon {
         Ok(())
     }
 
+    /// Verifies, audits, and executes a signed `AdminAction` (`ROLE_UPDATE`, `PEER_TRUST`, or
+    /// `KEY_ROTATE`).
+    ///
+    /// # Errors
+    /// Returns `DaemonError` if verification, authorization, payload validation, or persistence fails.
+    #[allow(clippy::too_many_lines)]
+    pub fn execute_admin_action(
+        &self,
+        action: &AdminAction,
+        request_id: &str,
+        now_iso: Option<&str>,
+    ) -> Result<Value, DaemonError> {
+        let now_str = now_iso.map_or_else(|| Utc::now().to_rfc3339(), ToOwned::to_owned);
+        self.verify_and_record_admin_action(action, request_id, Some(&now_str))?;
+
+        match action.action {
+            AdminActionKind::RoleUpdate => {
+                let new_humans: Vec<String> = action
+                    .payload
+                    .get("escalation_human_dids")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        DaemonError::Validation(
+                            "ROLE_UPDATE payload requires 'escalation_human_dids' array."
+                                .to_owned(),
+                        )
+                    })?
+                    .iter()
+                    .map(|v| {
+                        v.as_str().map(ToOwned::to_owned).ok_or_else(|| {
+                            DaemonError::Validation(
+                                "All 'escalation_human_dids' entries must be strings.".to_owned(),
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let quorum_required = match action.payload.get("quorum_required") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => {
+                        let q = v.as_u64().ok_or_else(|| {
+                            DaemonError::Validation(
+                                "'quorum_required' must be a positive integer.".to_owned(),
+                            )
+                        })?;
+                        let q32 = u32::try_from(q).map_err(|_| {
+                            DaemonError::Validation("'quorum_required' out of range.".to_owned())
+                        })?;
+                        Some(q32)
+                    }
+                };
+                let escalation_ttl = match action.payload.get("escalation_ttl") {
+                    None => None,
+                    Some(Value::Null) => Some(None),
+                    Some(Value::String(s)) => Some(Some(s.clone())),
+                    Some(_) => {
+                        return Err(DaemonError::Validation(
+                            "'escalation_ttl' must be a duration string or null.".to_owned(),
+                        ));
+                    }
+                };
+                let updated = self.hot_swap_role_humans_with_ttl(
+                    &action.target,
+                    new_humans,
+                    quorum_required,
+                    escalation_ttl,
+                    Some(&now_str),
+                )?;
+                Ok(json!({
+                    "action": "ROLE_UPDATE",
+                    "role": updated,
+                }))
+            }
+            AdminActionKind::PeerTrust => {
+                if !is_valid_did(&action.target) {
+                    return Err(DaemonError::Validation(format!(
+                        "PEER_TRUST target '{}' must be a valid did:key.",
+                        action.target
+                    )));
+                }
+                let op = action
+                    .payload
+                    .get("operation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("UPSERT")
+                    .to_ascii_uppercase();
+                match op.as_str() {
+                    "REVOKE" => {
+                        self.peer_trust.revoke_peer(&action.target)?;
+                        Ok(json!({
+                            "action": "PEER_TRUST",
+                            "operation": "REVOKE",
+                            "peer_did": action.target,
+                            "status": "REVOKED",
+                        }))
+                    }
+                    "REMOVE" => {
+                        self.peer_trust.remove_peer(&action.target)?;
+                        Ok(json!({
+                            "action": "PEER_TRUST",
+                            "operation": "REMOVE",
+                            "peer_did": action.target,
+                            "removed": true,
+                        }))
+                    }
+                    "UPSERT" | "TRUST" => {
+                        let existing = self.peer_trust.get_peer(&action.target)?;
+                        let org_namespace = action
+                            .payload
+                            .get("org_namespace")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned)
+                            .or_else(|| existing.as_ref().map(|e| e.org_namespace.clone()))
+                            .ok_or_else(|| {
+                                DaemonError::Validation(
+                                    "PEER_TRUST UPSERT requires 'org_namespace'.".to_owned(),
+                                )
+                            })?;
+                        if !is_valid_org_uri(&org_namespace) {
+                            return Err(DaemonError::Validation(format!(
+                                "Invalid org_namespace '{org_namespace}'."
+                            )));
+                        }
+                        let pk_bytes = did_to_public_key(&action.target).map_err(|_| {
+                            DaemonError::Validation(format!(
+                                "Cannot decode public key from peer_did '{}'.",
+                                action.target
+                            ))
+                        })?;
+                        let root_public_key = hex::encode(pk_bytes);
+                        if let Some(explicit_pk) =
+                            action.payload.get("root_public_key").and_then(Value::as_str)
+                            && !key_matches_did(explicit_pk, &action.target)
+                        {
+                            return Err(DaemonError::Validation(
+                                "PEER_TRUST 'root_public_key' does not match target peer_did."
+                                    .to_owned(),
+                            ));
+                        }
+                        let endpoint = match action.payload.get("endpoint") {
+                            Some(Value::String(ep)) => {
+                                if !is_valid_peer_endpoint_url(ep) {
+                                    return Err(DaemonError::Validation(format!(
+                                        "Blocked peer endpoint URL '{ep}' by PORTUS-SEC-003."
+                                    )));
+                                }
+                                Some(ep.clone())
+                            }
+                            Some(Value::Null) => None,
+                            None => existing.as_ref().and_then(|e| e.endpoint.clone()),
+                            Some(_) => {
+                                return Err(DaemonError::Validation(
+                                    "'endpoint' must be a URL string or null.".to_owned(),
+                                ));
+                            }
+                        };
+                        let role_uris = match action.payload.get("role_uris") {
+                            Some(Value::Array(arr)) => arr
+                                .iter()
+                                .map(|v| {
+                                    v.as_str().map(ToOwned::to_owned).ok_or_else(|| {
+                                        DaemonError::Validation(
+                                            "All 'role_uris' entries must be strings.".to_owned(),
+                                        )
+                                    })
+                                })
+                                .collect::<Result<Vec<_>, _>>()?,
+                            None => existing.as_ref().map_or_else(Vec::new, |e| e.role_uris.clone()),
+                            Some(_) => {
+                                return Err(DaemonError::Validation(
+                                    "'role_uris' must be an array of strings.".to_owned(),
+                                ));
+                            }
+                        };
+                        let status = match action
+                            .payload
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("TRUSTED")
+                            .to_ascii_uppercase()
+                            .as_str()
+                        {
+                            "TRUSTED" => PeerTrustStatus::Trusted,
+                            "PENDING" => PeerTrustStatus::Pending,
+                            "REVOKED" => PeerTrustStatus::Revoked,
+                            other => {
+                                return Err(DaemonError::Validation(format!(
+                                    "Invalid peer trust status '{other}'."
+                                )));
+                            }
+                        };
+                        let mirror_grant = action
+                            .payload
+                            .get("mirror_grant")
+                            .and_then(Value::as_bool)
+                            .unwrap_or_else(|| existing.as_ref().is_some_and(|e| e.mirror_grant));
+                        let expires_at = match action.payload.get("expires_at") {
+                            Some(Value::String(s)) => Some(s.clone()),
+                            Some(Value::Null) => None,
+                            None => existing.as_ref().and_then(|e| e.expires_at.clone()),
+                            Some(_) => {
+                                return Err(DaemonError::Validation(
+                                    "'expires_at' must be an RFC 3339 string or null.".to_owned(),
+                                ));
+                            }
+                        };
+                        let rec = PeerTrustRecord {
+                            peer_did: action.target.clone(),
+                            org_namespace,
+                            root_public_key,
+                            role_uris,
+                            endpoint,
+                            status,
+                            trusted_at: if status == PeerTrustStatus::Trusted {
+                                Some(now_str)
+                            } else {
+                                existing.and_then(|e| e.trusted_at)
+                            },
+                            expires_at,
+                            introduction_id: Some(action.actor_did.clone()),
+                            mirror_grant,
+                        };
+                        self.peer_trust.upsert_peer(&rec)?;
+                        Ok(json!({
+                            "action": "PEER_TRUST",
+                            "operation": op,
+                            "peer": rec,
+                        }))
+                    }
+                    other => Err(DaemonError::Validation(format!(
+                        "Unsupported PEER_TRUST operation '{other}'. Expected UPSERT, TRUST, REVOKE, or REMOVE."
+                    ))),
+                }
+            }
+            AdminActionKind::KeyRotate => {
+                if !is_valid_did(&action.target) {
+                    return Err(DaemonError::Validation(format!(
+                        "KEY_ROTATE target '{}' must be a valid did:key.",
+                        action.target
+                    )));
+                }
+                let new_did = action
+                    .payload
+                    .get("new_did")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        DaemonError::Validation("KEY_ROTATE payload requires 'new_did'.".to_owned())
+                    })?;
+                if !is_valid_did(new_did) {
+                    return Err(DaemonError::Validation(format!(
+                        "Invalid KEY_ROTATE 'new_did' '{new_did}'."
+                    )));
+                }
+                if new_did == action.target {
+                    return Err(DaemonError::Validation(
+                        "KEY_ROTATE 'new_did' must differ from target 'old_did'.".to_owned(),
+                    ));
+                }
+                let pk_bytes = did_to_public_key(new_did).map_err(|_| {
+                    DaemonError::Validation(format!("Cannot decode public key from '{new_did}'."))
+                })?;
+                let new_pk_hex = hex::encode(pk_bytes);
+                if let Some(explicit_pk) = action
+                    .payload
+                    .get("new_public_key_hex")
+                    .and_then(Value::as_str)
+                    && !key_matches_did(explicit_pk, new_did)
+                {
+                    return Err(DaemonError::Validation(
+                        "KEY_ROTATE 'new_public_key_hex' does not match 'new_did'.".to_owned(),
+                    ));
+                }
+                let valid_from = action
+                    .payload
+                    .get("valid_from")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&now_str)
+                    .to_owned();
+                let rotation_sig = action
+                    .payload
+                    .get("rotation_signature")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| Some(action.signature.clone()), |s| Some(s.to_owned()));
+
+                let old_actor = self.actors.get_actor_by_did(&action.target)?.ok_or_else(|| {
+                    DaemonError::NotFound(format!(
+                        "Actor '{}' not found for KEY_ROTATE.",
+                        action.target
+                    ))
+                })?;
+
+                // Close existing key_history entries for old_did and deactivate old actor
+                let old_keys = self.identity.get_keys_for_did(&action.target)?;
+                for mut k in old_keys {
+                    if k.valid_to.is_none() {
+                        k.valid_to = Some(valid_from.clone());
+                        k.rotation_signature.clone_from(&rotation_sig);
+                        self.identity.record_key_history(&k)?;
+                    }
+                }
+                self.actors.set_actor_active(&action.target, false)?;
+
+                let new_actor = ActorNode {
+                    did: new_did.to_owned(),
+                    actor_type: old_actor.actor_type,
+                    display_name: old_actor.display_name,
+                    public_key_ed25519: new_pk_hex.clone(),
+                    routing_endpoint: old_actor.routing_endpoint,
+                    is_local: old_actor.is_local,
+                    active: true,
+                    created_at: valid_from.clone(),
+                };
+                self.actors.upsert_actor(&new_actor)?;
+
+                let key_id = action
+                    .payload
+                    .get("key_id")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| format!("rot_{}", Uuid::new_v4()), ToOwned::to_owned);
+                let kind = match new_actor.actor_type {
+                    ActorType::Human => KeyKind::Human,
+                    ActorType::Agent => KeyKind::Agent,
+                };
+                self.identity.record_key_history(&KeyHistoryRecord {
+                    key_id,
+                    did: new_did.to_owned(),
+                    kind,
+                    public_key_hex: new_pk_hex,
+                    valid_from,
+                    valid_to: None,
+                    rotation_signature: rotation_sig,
+                })?;
+
+                Ok(json!({
+                    "action": "KEY_ROTATE",
+                    "old_did": action.target,
+                    "new_actor": new_actor,
+                }))
+            }
+        }
+    }
+
     /// Hot-swaps the human escalation pool (`escalation_human_dids` and `quorum_required`) on a
     /// `RoleContract` (Tier 2 PTO hot-swap), re-signing with `org_root_private_key` if configured.
     ///
@@ -1623,6 +2222,22 @@ impl StateDaemon {
         role_uri: &str,
         new_human_dids: Vec<String>,
         quorum_required: Option<u32>,
+        now_iso: Option<&str>,
+    ) -> Result<RoleContract, DaemonError> {
+        self.hot_swap_role_humans_with_ttl(role_uri, new_human_dids, quorum_required, None, now_iso)
+    }
+
+    /// Hot-swaps the human escalation pool (`escalation_human_dids`, `quorum_required`, and
+    /// optionally `escalation_ttl`) on a `RoleContract`, re-signing with `org_root_private_key`.
+    ///
+    /// # Errors
+    /// Returns `DaemonError` if the role does not exist or validation/signing fails.
+    pub fn hot_swap_role_humans_with_ttl(
+        &self,
+        role_uri: &str,
+        new_human_dids: Vec<String>,
+        quorum_required: Option<u32>,
+        escalation_ttl: Option<Option<String>>,
         now_iso: Option<&str>,
     ) -> Result<RoleContract, DaemonError> {
         if new_human_dids.is_empty() {
@@ -1654,6 +2269,22 @@ impl StateDaemon {
                 "Invalid quorum_required ({effective_quorum}) for {} escalation human(s).",
                 new_human_dids.len()
             )));
+        }
+
+        if let Some(ttl_update) = escalation_ttl {
+            match ttl_update {
+                None => {
+                    role.policy.escalation_ttl = None;
+                    role.policy.escalation_ttl_seconds = None;
+                }
+                Some(ref ttl_str) => {
+                    let parsed = parse_duration_to_seconds(ttl_str).map_err(|e| {
+                        DaemonError::Validation(format!("Invalid escalation_ttl '{ttl_str}': {e}"))
+                    })?;
+                    role.policy.escalation_ttl = Some(ttl_str.clone());
+                    role.policy.escalation_ttl_seconds = parsed;
+                }
+            }
         }
 
         role.escalation_human_dids = new_human_dids;

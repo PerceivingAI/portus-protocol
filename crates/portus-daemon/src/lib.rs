@@ -6,12 +6,14 @@ pub mod errors;
 pub mod events;
 
 pub use config::{
-    ActorConfig, BootstrappedNode, FederationSection, NodeSection, PortusNodeConfig, RoleConfig,
-    ServerSection, StorageSection, bootstrap_node, load_node_config,
+    ActorConfig, BootstrappedNode, DEFAULT_TTL_SWEEP_INTERVAL_SECONDS, FederationSection,
+    NodeSection, PortusNodeConfig, RoleConfig, ServerSection, StorageSection, bootstrap_node,
+    load_node_config,
 };
 pub use daemon::{
-    BearerCapabilityAuthResult, PacketProcessingOptions, ProcessPacketResult,
-    ResolveEscalationParams, StateDaemon, StateDaemonOptions,
+    BearerCapabilityAuthResult, DeckFilter, DeckQuorumStatus, DeckTtlStatus, HydratedDeckCard,
+    PacketProcessingOptions, ProcessPacketResult, ResolveEscalationParams, StateDaemon,
+    StateDaemonOptions,
 };
 pub use errors::DaemonError;
 pub use events::{DaemonEvent, DaemonEventBus};
