@@ -713,7 +713,7 @@ async fn ledger_page_export_and_pull_sync_end_to_end() {
     assert_eq!(exported_page.state_uri, state_uri);
     assert_eq!(exported_page.peer_did, root_a.did);
     assert_eq!(exported_page.packets.len(), 1);
-    assert!(!exported_page.signature.is_empty());
+    assert_ne!(exported_page.signature, "");
 
     // 3. Verify POST /v1/ledger/sync auth, validation & trust gates on Node B
     let app_b = build_node_router(daemon_b.clone(), cfg_b);
