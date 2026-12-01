@@ -1,0 +1,132 @@
+# Portus Protocol v0.1.0 — Agent-Native Multi-Role Mesh Profile (`config/agent-mesh.example.yaml`)
+# Showcases:
+#   - Opt-in secondary adapters disabled (`ui.enabled: false`, `bridge.email_enabled: false`)
+#   - Declarative JSON Schema registration with zero TypeScript/UI/email glue
+#   - Intermediary-agent human escalation routing (`intermediary_agent_key_id`)
+#   - Pinned federation peer with verified COMMIT mirroring (`mirror_grant: true`)
+protocol_version: "0.1.0"
+org_namespace: "org://agent-mesh"
+tier: 2
+
+daemon:
+  db_path: ":memory:"
+  host: "127.0.0.1"
+  port: 4130
+  default_max_autonomous_hops: 8
+  enforce_signatures: true
+
+ui:
+  enabled: false
+
+bridge:
+  email_enabled: false
+  auto_upgrade_did_discovery: false
+
+schemas:
+  "schema://agent-mesh/work-order/v1":
+    name: "agent-mesh-work-order"
+    json_schema:
+      type: "object"
+      required:
+        - "order_id"
+        - "task_type"
+        - "budget_usd"
+        - "status"
+      additionalProperties: false
+      properties:
+        order_id:
+          type: "string"
+          minLength: 1
+        task_type:
+          type: "string"
+          minLength: 1
+        budget_usd:
+          type: "number"
+          minimum: 0
+        status:
+          type: "string"
+          enum:
+            - "OPEN"
+            - "PROPOSED"
+            - "ACCEPTED"
+            - "COMPLETED"
+            - "CANCELLED"
+
+federation:
+  packet_clock_skew_seconds: 300
+  peer_rate_limit_per_minute: 120
+  peers:
+    # Example peer pin (replace with your counterparty's real DID and root public key in production)
+    - peer_did: "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D"
+      org_namespace: "org://partner-mesh"
+      root_public_key: "dde3bccec7f3a66a1115f45d720f4dc135c3ae7c4e22dca38fdb1efd6a495ff8"
+      role_uris:
+        - "role://partner-mesh/fulfillment"
+      endpoint: "http://127.0.0.1:4140"
+      status: "TRUSTED"
+      mirror_grant: true
+
+actors:
+  - key_id: "principal_human"
+    actor_type: "HUMAN"
+    display_name: "Mesh Operations Principal"
+    routing_endpoint: "agent://agent-mesh/intermediary"
+    is_local: true
+  - key_id: "intermediary_agent"
+    actor_type: "AGENT"
+    display_name: "Human Intermediary Proxy Agent"
+    routing_endpoint: "agent://agent-mesh/intermediary"
+    is_local: true
+  - key_id: "coordinator_agent"
+    actor_type: "AGENT"
+    display_name: "Mesh Coordinator Agent"
+    routing_endpoint: "agent://agent-mesh/coordinator"
+    is_local: true
+  - key_id: "procurement_agent"
+    actor_type: "AGENT"
+    display_name: "Autonomous Procurement Agent"
+    routing_endpoint: "agent://agent-mesh/procurement"
+    is_local: true
+
+roles:
+  - role_uri: "role://agent-mesh/coordinator"
+    primary_agent_key_id: "coordinator_agent"
+    escalation_human_key_ids:
+      - "principal_human"
+    intermediary_agent_key_id: "intermediary_agent"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://agent-mesh/orders/*"
+        - "state://agent-mesh/tasks/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+        - "REJECT"
+      max_autonomous_spend_usd: 1000
+      max_autonomous_hops: 8
+      require_human_on_external_commit: false
+      advertise: true
+      escalation_ttl: "12h"
+
+  - role_uri: "role://agent-mesh/procurement"
+    primary_agent_key_id: "procurement_agent"
+    escalation_human_key_ids:
+      - "principal_human"
+    intermediary_agent_key_id: "intermediary_agent"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://agent-mesh/invoices/*"
+        - "state://agent-mesh/orders/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+        - "REJECT"
+      max_autonomous_spend_usd: 500
+      max_autonomous_hops: 6
+      require_human_on_external_commit: true
+      custom_cel_expression: 'payload.data.budget_usd <= 500 || payload.data.currency == "USD"'
+      escalation_ttl: "24h"

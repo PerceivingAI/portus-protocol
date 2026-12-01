@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/role-contract.schema.json",
+  "title": "Portus RoleContract v0.1.0",
+  "type": "object",
+  "required": [
+    "role_uri",
+    "org_namespace",
+    "primary_agent_did",
+    "escalation_human_dids",
+    "quorum_required",
+    "policy",
+    "updated_at",
+    "org_root_signature"
+  ],
+  "properties": {
+    "role_uri": {
+      "type": "string",
+      "pattern": "^role:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}$"
+    },
+    "org_namespace": {
+      "type": "string",
+      "pattern": "^org:\\/\\/[a-z0-9][a-z0-9-_]{0,62}$"
+    },
+    "primary_agent_did": {
+      "type": "string",
+      "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+    },
+    "escalation_human_dids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+      }
+    },
+    "quorum_required": { "type": "integer", "minimum": 1 },
+    "policy": {
+      "type": "object",
+      "required": [
+        "allowed_namespaces",
+        "allowed_intents",
+        "require_human_on_external_commit"
+      ],
+      "properties": {
+        "allowed_namespaces": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^state:\\/\\/([a-z0-9][a-z0-9-_]{0,62}|\\*)\\/([a-z0-9][a-z0-9-_]{0,62}|\\*)(\\/([a-zA-Z0-9-_.:*]+))?$"
+          }
+        },
+        "allowed_intents": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": ["PROPOSE", "COMMIT", "ESCALATE", "RESOLVE", "REJECT", "QUERY"]
+          }
+        },
+        "max_autonomous_spend_usd": { "type": "number", "minimum": 0 },
+        "max_schedule_shift_minutes": { "type": "number", "minimum": 0 },
+        "max_autonomous_hops": { "type": "integer", "minimum": 1 },
+        "require_human_on_external_commit": { "type": "boolean" },
+        "advertise": { "type": "boolean" },
+        "custom_cel_expression": { "type": "string" },
+        "escalation_ttl": { "type": "string" },
+        "escalation_ttl_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 315360000
+        }
+      }
+    },
+    "updated_at": { "type": "string", "minLength": 1 },
+    "org_root_signature": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64url Ed25519 signature over RFC 8785 canonical JSON excluding org_root_signature."
+    }
+  }
+}

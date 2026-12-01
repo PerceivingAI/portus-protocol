@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/capability-claim.schema.json",
+  "title": "Portus CapabilityClaim v0.1.0",
+  "type": "object",
+  "required": ["iss", "sub", "aud", "role_uri", "att", "exp", "sig"],
+  "properties": {
+    "iss": {
+      "type": "string",
+      "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+    },
+    "sub": {
+      "type": "string",
+      "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+    },
+    "aud": {
+      "type": "string",
+      "description": "Wildcard '*' or a did:key DID.",
+      "pattern": "^(\\*|did:key:z[1-9A-HJ-NP-Za-km-z]{32,128})$"
+    },
+    "role_uri": {
+      "type": "string",
+      "pattern": "^role:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}$"
+    },
+    "att": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["with", "can"],
+        "properties": {
+          "with": {
+            "type": "string",
+            "pattern": "^state:\\/\\/([a-z0-9][a-z0-9-_]{0,62}|\\*)\\/([a-z0-9][a-z0-9-_]{0,62}|\\*)(\\/([a-zA-Z0-9-_.:*]+))?$"
+          },
+          "can": {
+            "description": "Wildcard '*' or an IntentVerb.",
+            "enum": [
+              "*",
+              "PROPOSE",
+              "COMMIT",
+              "ESCALATE",
+              "RESOLVE",
+              "REJECT",
+              "QUERY"
+            ]
+          },
+          "nb": {
+            "type": "object",
+            "properties": {
+              "max_amount_usd": { "type": "number", "minimum": 0 },
+              "max_shift_minutes": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "exp": {
+      "type": "integer",
+      "description": "Unix epoch seconds. A claim is invalid when exp <= now."
+    },
+    "nbf": {
+      "type": "integer",
+      "description": "Unix epoch seconds. A claim is invalid when nbf > now."
+    },
+    "prf": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Delegation-chain parent hashes. Protocol 0.1.0 MUST reject any claim that includes prf."
+    },
+    "sig": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64url Ed25519 signature over RFC 8785 canonical JSON excluding sig."
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/resolution-envelope.schema.json",
+  "title": "Portus ResolutionEnvelope v0.1.0",
+  "type": "object",
+  "required": ["state_uri", "human_did", "action_id", "timestamp", "signature"],
+  "properties": {
+    "state_uri": {
+      "type": "string",
+      "pattern": "^state:\\/\\/([a-z0-9][a-z0-9-_]{0,62})\\/([a-z0-9][a-z0-9-_]{0,62})\\/([a-zA-Z0-9][a-zA-Z0-9-_.:]{0,127})$"
+    },
+    "human_did": {
+      "type": "string",
+      "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+    },
+    "action_id": { "type": "string", "minLength": 1 },
+    "resolves_to_intent": { "enum": ["COMMIT", "PROPOSE", "REJECT"] },
+    "payload_override": { "type": "object" },
+    "timestamp": {
+      "type": "string",
+      "description": "ISO-8601 timestamp. HTTP resolution accepts a five-minute window."
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64url Ed25519 signature over RFC 8785 canonical JSON excluding signature."
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.keyring
+*.key
+keyring*.json
+
+# Local runtime databases & logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

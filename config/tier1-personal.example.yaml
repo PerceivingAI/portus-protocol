@@ -1,0 +1,71 @@
+# Portus Protocol v0.1.0 — Tier 1 Personal Node Template (`config/tier1-personal.example.yaml`)
+# 1 Human + Specialized Life & Work Sub-Agents under `org://personal`
+protocol_version: "0.1.0"
+org_namespace: "org://personal"
+tier: 1
+
+daemon:
+  db_path: ":memory:"
+  host: "127.0.0.1"
+  port: 4110
+  default_max_autonomous_hops: 6
+  enforce_signatures: true
+
+ui:
+  enabled: false
+
+bridge:
+  email_enabled: false
+  auto_upgrade_did_discovery: false
+
+actors:
+  - key_id: "solo_human"
+    actor_type: "HUMAN"
+    display_name: "Alex Chen (Personal Owner)"
+    routing_endpoint: "deck://local/alex"
+    is_local: true
+  - key_id: "life_agent"
+    actor_type: "AGENT"
+    display_name: "Personal Life & Calendar Agent"
+    routing_endpoint: "agent://local/life"
+    is_local: true
+  - key_id: "work_agent"
+    actor_type: "AGENT"
+    display_name: "Personal Work & Finance Agent"
+    routing_endpoint: "agent://local/work"
+    is_local: true
+
+roles:
+  - role_uri: "role://personal/life"
+    primary_agent_key_id: "life_agent"
+    escalation_human_key_ids:
+      - "solo_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://personal/life/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 200
+      max_schedule_shift_minutes: 30
+      max_autonomous_hops: 6
+      require_human_on_external_commit: false
+
+  - role_uri: "role://personal/work"
+    primary_agent_key_id: "work_agent"
+    escalation_human_key_ids:
+      - "solo_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://personal/work/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 500
+      max_schedule_shift_minutes: 60
+      max_autonomous_hops: 6
+      require_human_on_external_commit: true

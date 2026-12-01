@@ -1,0 +1,669 @@
+{
+  "kind": "quorum",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "quorum-2of2-commits",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "ESCALATED",
+            "approvals_collected": 1,
+            "quorum_met": false
+          }
+        },
+        {
+          "key_id": "human_dana",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:06:00.000Z",
+          "expect": {
+            "status": "COMMITTED",
+            "approvals_collected": 2,
+            "quorum_met": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-single-key-commits",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 1,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "mKsf6m8fPPihswfWwUIbIqz7MJ2jlSBKcC-Ybv0KhPMJJankG1pb0YhCz1S_n9alsrW4MjwswRRfWkPGw7-jCg"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "COMMITTED",
+            "approvals_collected": 1,
+            "quorum_met": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-duplicate-signer",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "ESCALATED",
+            "approvals_collected": 1
+          }
+        },
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:06:00.000Z",
+          "expect": {
+            "error_code": "PORTUS-E-QUORUM",
+            "http_status": 409
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-action-mismatch",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "ESCALATED",
+            "approvals_collected": 1
+          }
+        },
+        {
+          "key_id": "human_dana",
+          "action_id": "APPROVE_ALT",
+          "now_iso": "2026-10-18T10:06:00.000Z",
+          "expect": {
+            "error_code": "PORTUS-E-QUORUM",
+            "http_status": 409
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-payload-override",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "ESCALATED",
+            "approvals_collected": 1
+          }
+        },
+        {
+          "key_id": "human_dana",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:06:00.000Z",
+          "payload_override": {
+            "amount_usd_equivalent": 1400
+          },
+          "expect": {
+            "error_code": "PORTUS-E-QUORUM",
+            "http_status": 409
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-single-key-veto",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T10:05:00.000Z",
+          "expect": {
+            "status": "ESCALATED",
+            "approvals_collected": 1
+          }
+        },
+        {
+          "key_id": "human_dana",
+          "action_id": "REJECT_PROPOSAL",
+          "now_iso": "2026-10-18T10:06:00.000Z",
+          "expect": {
+            "status": "REJECTED",
+            "approvals_collected": 1,
+            "quorum_met": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "quorum-ttl-expires",
+      "role": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true,
+          "escalation_ttl": "1h"
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "Yz5LWTvNkuoSg3m8wxyA5bxxVAlj8C03Kgm4KgDSiYB7uvszPhFoHg869vEoNsplv3w11pX7NyP5jHNPQV_JCQ"
+      },
+      "escalation_packet": {
+        "packet_id": "pkt_quorum_escalation",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1450,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "GcfZ2yFy-7UXtWyBLJaKycOO7P_T2YjwA19nR0dNQSq3HLTDx2VqwEK2jFwnDnYF2fwlvuxf9cKG-kFZ9m5MDg"
+      },
+      "actions": [
+        {
+          "key_id": "human_alice",
+          "action_id": "APPROVE_ONCE",
+          "now_iso": "2026-10-18T11:00:00.000Z",
+          "expect": {
+            "error_code": "PORTUS-E-TTL",
+            "http_status": 409,
+            "final_status": "REJECTED"
+          }
+        }
+      ]
+    }
+  ]
+}

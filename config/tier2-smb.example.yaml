@@ -1,0 +1,111 @@
+# Portus Protocol v0.1.0 — Tier 2 Small Business Mesh Template (`config/tier2-smb.example.yaml`)
+# Role-Based Humans & Role-Based Agents under `org://acme-studio` with PTO Hot-Swap Support
+protocol_version: "0.1.0"
+org_namespace: "org://acme-studio"
+tier: 2
+
+daemon:
+  db_path: ":memory:"
+  host: "127.0.0.1"
+  port: 4120
+  default_max_autonomous_hops: 6
+  enforce_signatures: true
+
+ui:
+  enabled: false
+
+bridge:
+  email_enabled: false
+  auto_upgrade_did_discovery: false
+
+actors:
+  - key_id: "founder_human"
+    actor_type: "HUMAN"
+    display_name: "Dana Vance (Founder)"
+    routing_endpoint: "deck://acme-studio/dana"
+    is_local: true
+  - key_id: "ap_lead_human"
+    actor_type: "HUMAN"
+    display_name: "Alice Rivera (AP Lead)"
+    routing_endpoint: "deck://acme-studio/alice"
+    is_local: true
+  - key_id: "sales_lead_human"
+    actor_type: "HUMAN"
+    display_name: "Marcus Sterling (Sales Lead)"
+    routing_endpoint: "deck://acme-studio/marcus"
+    is_local: true
+  - key_id: "sales_agent"
+    actor_type: "AGENT"
+    display_name: "Acme Sales Negotiation Agent"
+    routing_endpoint: "agent://acme-studio/sales"
+    is_local: true
+  - key_id: "ap_agent"
+    actor_type: "AGENT"
+    display_name: "Acme Accounts Payable Agent"
+    routing_endpoint: "agent://acme-studio/ap"
+    is_local: true
+  - key_id: "founder_agent"
+    actor_type: "AGENT"
+    display_name: "Acme Executive Operations Agent"
+    routing_endpoint: "agent://acme-studio/founder"
+    is_local: true
+
+roles:
+  - role_uri: "role://acme-studio/sales"
+    primary_agent_key_id: "sales_agent"
+    escalation_human_key_ids:
+      - "sales_lead_human"
+      - "founder_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://acme-studio/deals/*"
+        - "state://acme-studio/schedule/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 2500
+      max_schedule_shift_minutes: 60
+      max_autonomous_hops: 6
+      require_human_on_external_commit: false
+      advertise: true
+      custom_cel_expression: 'payload.data.currency == "USD"'
+      escalation_ttl: "24h"
+
+  - role_uri: "role://acme-studio/accounts-payable"
+    primary_agent_key_id: "ap_agent"
+    escalation_human_key_ids:
+      - "ap_lead_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://acme-studio/invoices/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 1000
+      max_schedule_shift_minutes: 60
+      max_autonomous_hops: 6
+      require_human_on_external_commit: false
+      advertise: true
+      custom_cel_expression: 'payload.data.currency == "USD" && payload.data.amount_usd_equivalent > 0'
+      escalation_ttl: "24h"
+
+  - role_uri: "role://acme-studio/founder"
+    primary_agent_key_id: "founder_agent"
+    escalation_human_key_ids:
+      - "founder_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://acme-studio/*/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 10000
+      max_schedule_shift_minutes: 120
+      max_autonomous_hops: 8
+      require_human_on_external_commit: true

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/task-negotiation.schema.json",
+  "title": "schema://core/task-negotiation/v1",
+  "type": "object",
+  "required": [
+    "task_id",
+    "action",
+    "summary",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1 },
+    "action": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "status": {
+      "enum": [
+        "OPEN",
+        "PROPOSED",
+        "IN_PROGRESS",
+        "ACCEPTED",
+        "COMPLETED",
+        "CANCELLED"
+      ]
+    },
+    "parameters": { "type": "object" },
+    "result": { "type": "object" },
+    "artifact_uris": {
+      "type": "array",
+      "items": { "type": "string", "format": "uri" }
+    },
+    "deadline": { "type": "string", "format": "date-time" },
+    "estimated_cost_usd": { "type": "number", "minimum": 0 }
+  }
+}

@@ -1,0 +1,927 @@
+//! Extended Phase 5 CLI command implementations (`policy`, `peer`, `schema`, `state sync`,
+//! `capability renew`, `agent`, and `db`).
+
+use std::fs;
+use std::path::Path;
+
+use chrono::Utc;
+use clap::Subcommand;
+use portus_core::capability::{decode_capability_token, issue_capability_token};
+use portus_core::contracts::{
+    CapabilityClaim, IntroductionToken, PatchOperation, PeerTrustStatus, RolePolicy,
+    SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT, SCHEMA_SCHEDULE_SLOT,
+    SCHEMA_TASK_NEGOTIATION,
+};
+use portus_core::did::{did_to_public_key, keypair_from_seed_hex};
+use portus_core::json_schema::{
+    task_negotiation_json_schema, validate_against_json_schema, validate_builtin_core_payload,
+    validate_declarative_json_schema_definition,
+};
+use portus_core::signer::sign_introduction_token;
+use portus_core::validation::{
+    is_valid_did, is_valid_org_uri, is_valid_peer_endpoint_url, is_valid_schema_uri,
+};
+use portus_policy::{PolicySimulationEntry, simulate_policy_against_ledger};
+use portus_sdk::{AgentClient, AgentInbox, PortusClient};
+use portus_storage::{
+    ActorRepository, DatabaseManager, IdentityRepository, PeerTrustRecord, PeerTrustRepository,
+    RoleRepository, SchemaRepository, StateLedgerRepository, StateObjectStatus,
+};
+use serde_json::{Map, Value, json};
+
+use crate::CliFailure;
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PolicyAction {
+    /// Simulate a candidate `RolePolicy` JSON file against recorded ledger history (read-only).
+    Simulate {
+        #[arg(long, default_value = "portus.db")]
+        db: std::path::PathBuf,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long)]
+        policy_file: std::path::PathBuf,
+        #[arg(long)]
+        state_uri: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AgentAction {
+    /// Sign and submit a PROPOSE packet to a Portus node.
+    Propose {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        actor_seed_hex: String,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long)]
+        token: String,
+        #[arg(long)]
+        state_uri: String,
+        #[arg(long)]
+        schema_uri: String,
+        #[arg(long)]
+        data_file: std::path::PathBuf,
+        #[arg(long)]
+        target_role_uri: Option<String>,
+        #[arg(long)]
+        parent_packet_id: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        state_version: u64,
+        #[arg(long, default_value_t = 1)]
+        hop_count: u32,
+        #[arg(long, default_value = "REPLACE")]
+        patch_op: String,
+    },
+    /// Sign and submit a COMMIT packet to a Portus node.
+    Commit {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        actor_seed_hex: String,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long)]
+        token: String,
+        #[arg(long)]
+        state_uri: String,
+        #[arg(long)]
+        schema_uri: String,
+        #[arg(long)]
+        data_file: std::path::PathBuf,
+        #[arg(long)]
+        target_role_uri: Option<String>,
+        #[arg(long)]
+        parent_packet_id: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        state_version: u64,
+        #[arg(long, default_value_t = 1)]
+        hop_count: u32,
+        #[arg(long, default_value = "REPLACE")]
+        patch_op: String,
+    },
+    /// Sign and submit a REJECT packet to a Portus node.
+    Reject {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        actor_seed_hex: String,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long)]
+        token: String,
+        #[arg(long)]
+        state_uri: String,
+        #[arg(long)]
+        schema_uri: String,
+        #[arg(long)]
+        parent_packet_id: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        state_version: u64,
+    },
+    /// Sign and submit a QUERY packet to a Portus node.
+    Query {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        actor_seed_hex: String,
+        #[arg(long)]
+        role_uri: String,
+        #[arg(long)]
+        token: String,
+        #[arg(long)]
+        state_uri: String,
+        #[arg(long)]
+        schema_uri: String,
+        #[arg(long)]
+        parent_packet_id: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        state_version: u64,
+    },
+    /// Poll the Attention Deck & negotiating states, or stream live events over WebSocket `/v1/stream`.
+    Inbox {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long, default_value = "poll")]
+        mode: String,
+        #[arg(long, default_value_t = 1)]
+        limit: usize,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DbAction {
+    /// Show `SQLite` row counts and node metadata summary.
+    Stats {
+        #[arg(long, default_value = "portus.db")]
+        db: std::path::PathBuf,
+    },
+    /// Run `SQLite` `PRAGMA integrity_check`.
+    Integrity {
+        #[arg(long, default_value = "portus.db")]
+        db: std::path::PathBuf,
+    },
+    /// Export state objects and ledger history as JSON.
+    Export {
+        #[arg(long, default_value = "portus.db")]
+        db: std::path::PathBuf,
+        #[arg(long)]
+        state_uri: Option<String>,
+    },
+}
+
+/// Bundled agent skill definition (`skills/portus-protocol/SKILL.md`).
+pub(crate) const BUNDLED_SKILL_MD: &str =
+    include_str!("../../../skills/portus-protocol/SKILL.md");
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum SkillAction {
+    /// Print the bundled `portus-protocol` agent skill (`SKILL.md`).
+    Print,
+    /// Install `portus-protocol/SKILL.md` into an agent skills directory (or auto-detect standard ones).
+    Install {
+        /// Explicit target skills root directory (e.g. `~/.agents/skills` or `~/.claude/skills`).
+        #[arg(long)]
+        dir: Option<std::path::PathBuf>,
+    },
+}
+
+fn parse_patch_op(raw: &str) -> Result<PatchOperation, CliFailure> {
+    match raw.to_ascii_uppercase().as_str() {
+        "REPLACE" => Ok(PatchOperation::Replace),
+        "MERGE" => Ok(PatchOperation::Merge),
+        _ => Err(CliFailure::validation(format!(
+            "Invalid --patch-op '{raw}'. Expected REPLACE or MERGE."
+        ))),
+    }
+}
+
+fn read_json_object(path: &Path) -> Result<Map<String, Value>, CliFailure> {
+    let raw = fs::read_to_string(path)
+        .map_err(|e| CliFailure::validation(format!("Failed to read '{}': {e}", path.display())))?;
+    let val: Value = serde_json::from_str(&raw)
+        .map_err(|e| CliFailure::validation(format!("Invalid JSON in '{}': {e}", path.display())))?;
+    val.as_object()
+        .cloned()
+        .ok_or_else(|| CliFailure::validation("Payload data file must contain a JSON object."))
+}
+
+pub(crate) fn run_policy_action(action: PolicyAction) -> Result<Value, CliFailure> {
+    match action {
+        PolicyAction::Simulate {
+            db,
+            role_uri,
+            policy_file,
+            state_uri,
+        } => {
+            let db_mgr =
+                DatabaseManager::open(&db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let roles = RoleRepository::new(db_mgr.clone());
+            let ledger = StateLedgerRepository::new(db_mgr);
+
+            let role = roles
+                .get_role_by_uri(&role_uri)
+                .map_err(|e| CliFailure::runtime(e.to_string()))?
+                .ok_or_else(|| {
+                    CliFailure::validation(format!("Role '{role_uri}' not found in database."))
+                })?;
+
+            let raw = fs::read_to_string(&policy_file)
+                .map_err(|e| CliFailure::validation(format!("Failed to read policy file: {e}")))?;
+            let candidate_policy: RolePolicy = serde_json::from_str(&raw)
+                .map_err(|e| CliFailure::validation(format!("Invalid RolePolicy JSON: {e}")))?;
+
+            let state_uris: Vec<String> = if let Some(uri) = state_uri {
+                vec![uri]
+            } else {
+                ledger
+                    .list_state_objects(None)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?
+                    .into_iter()
+                    .filter(|s| s.owner_role_uri == role_uri)
+                    .map(|s| s.state_uri)
+                    .collect()
+            };
+
+            let mut entries = Vec::new();
+            for uri in state_uris {
+                let hist = ledger
+                    .get_ledger_history(&uri)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                for h in hist {
+                    entries.push(PolicySimulationEntry {
+                        packet: h.packet,
+                        prior_within_role_policy: h.gatekeeper.within_role_policy,
+                    });
+                }
+            }
+
+            let sim = simulate_policy_against_ledger(&role, candidate_policy, &entries);
+            serde_json::to_value(sim).map_err(|e| CliFailure::runtime(e.to_string()))
+        }
+    }
+}
+
+pub(crate) fn run_capability_renew(
+    token: &str,
+    issuer_seed_hex: &str,
+    ttl_seconds: i64,
+) -> Result<Value, CliFailure> {
+    if ttl_seconds <= 0 {
+        return Err(CliFailure::validation(
+            "--ttl-seconds must be a positive integer.",
+        ));
+    }
+    let kp = keypair_from_seed_hex(issuer_seed_hex)
+        .map_err(|e| CliFailure::validation(e.to_string()))?;
+    let existing = decode_capability_token(token)
+        .map_err(|e| CliFailure::validation(format!("Failed to decode capability token: {e}")))?;
+    if existing.iss != kp.did {
+        return Err(CliFailure::protocol(format!(
+            "Issuer seed DID '{}' does not match token.iss '{}'.",
+            kp.did, existing.iss
+        )));
+    }
+    let now = Utc::now().timestamp();
+    let renewed = CapabilityClaim {
+        iss: kp.did.clone(),
+        sub: existing.sub,
+        aud: existing.aud,
+        role_uri: existing.role_uri,
+        att: existing.att,
+        exp: now + ttl_seconds,
+        nbf: Some(now - 5),
+        prf: None,
+        sig: String::new(),
+    };
+    let fresh = issue_capability_token(&renewed, &kp.signing_key())
+        .map_err(|e| CliFailure::validation(e.to_string()))?;
+    Ok(json!({
+        "ok": true,
+        "token": fresh,
+        "exp": renewed.exp,
+    }))
+}
+
+pub(crate) fn run_schema_list(db: Option<&Path>) -> Result<Value, CliFailure> {
+    let mut schemas = vec![
+        SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+        SCHEMA_SCHEDULE_SLOT.to_owned(),
+        SCHEMA_DELIVERABLE_HANDOFF.to_owned(),
+        SCHEMA_TASK_NEGOTIATION.to_owned(),
+    ];
+    if let Some(db_path) = db {
+        let db_mgr =
+            DatabaseManager::open(db_path).map_err(|e| CliFailure::runtime(e.to_string()))?;
+        let repo = SchemaRepository::new(db_mgr);
+        for rec in repo
+            .list_schemas()
+            .map_err(|e| CliFailure::runtime(e.to_string()))?
+        {
+            if !schemas.contains(&rec.schema_uri) {
+                schemas.push(rec.schema_uri);
+            }
+        }
+    }
+    Ok(json!({ "ok": true, "schemas": schemas }))
+}
+
+pub(crate) async fn run_schema_get(
+    schema_uri: &str,
+    url: Option<&str>,
+    db: Option<&Path>,
+) -> Result<Value, CliFailure> {
+    if !is_valid_schema_uri(schema_uri) {
+        return Err(CliFailure::validation(format!(
+            "Invalid schema URI '{schema_uri}'."
+        )));
+    }
+    if let Some(base_url) = url {
+        let client = PortusClient::new(base_url, None).map_err(CliFailure::from_sdk)?;
+        return client
+            .get_schema(schema_uri)
+            .await
+            .map_err(CliFailure::from_sdk);
+    }
+    if schema_uri == SCHEMA_TASK_NEGOTIATION {
+        return Ok(json!({
+            "ok": true,
+            "schema_uri": schema_uri,
+            "declarative": true,
+            "json_schema": task_negotiation_json_schema(),
+        }));
+    }
+    if matches!(
+        schema_uri,
+        SCHEMA_FINANCIAL_COMMITMENT | SCHEMA_SCHEDULE_SLOT | SCHEMA_DELIVERABLE_HANDOFF
+    ) {
+        return Ok(json!({
+            "ok": true,
+            "schema_uri": schema_uri,
+            "declarative": false,
+        }));
+    }
+    if let Some(db_path) = db {
+        let db_mgr =
+            DatabaseManager::open(db_path).map_err(|e| CliFailure::runtime(e.to_string()))?;
+        let repo = SchemaRepository::new(db_mgr);
+        if let Some(rec) = repo
+            .get_schema(schema_uri)
+            .map_err(|e| CliFailure::runtime(e.to_string()))?
+        {
+            return serde_json::to_value(rec).map_err(|e| CliFailure::runtime(e.to_string()));
+        }
+    }
+    Err(CliFailure::validation(format!(
+        "Schema '{schema_uri}' not found."
+    )))
+}
+
+pub(crate) fn run_schema_register(
+    db: &Path,
+    schema_uri: &str,
+    name: &str,
+    file: &Path,
+) -> Result<Value, CliFailure> {
+    if !is_valid_schema_uri(schema_uri) {
+        return Err(CliFailure::validation(format!(
+            "Invalid schema URI '{schema_uri}'."
+        )));
+    }
+    let raw = fs::read_to_string(file)
+        .map_err(|e| CliFailure::validation(format!("Failed to read schema file: {e}")))?;
+    let schema_val: Value = serde_json::from_str(&raw)
+        .map_err(|e| CliFailure::validation(format!("Invalid JSON Schema file: {e}")))?;
+    let def_check = validate_declarative_json_schema_definition(&schema_val, "$");
+    if !def_check.valid {
+        return Err(CliFailure::validation(format!(
+            "Invalid JSON Schema definition: {}",
+            def_check.summary()
+        )));
+    }
+
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    let repo = SchemaRepository::new(db_mgr);
+    let rec = repo
+        .upsert_schema(schema_uri, name, &schema_val, &Utc::now().to_rfc3339())
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "schema": rec }))
+}
+
+pub(crate) fn run_schema_validate(
+    schema_uri: &str,
+    file: &Path,
+    db: Option<&Path>,
+) -> Result<Value, CliFailure> {
+    let raw = fs::read_to_string(file)
+        .map_err(|e| CliFailure::validation(format!("Failed to read file: {e}")))?;
+    let val: Value = serde_json::from_str(&raw)
+        .map_err(|e| CliFailure::validation(format!("Invalid JSON: {e}")))?;
+    if let Some(res) = validate_builtin_core_payload(schema_uri, &val) {
+        if !res.valid {
+            return Err(CliFailure::validation(res.summary()));
+        }
+        return Ok(json!({ "ok": true, "valid": true, "schema_uri": schema_uri }));
+    }
+    if let Some(db_path) = db {
+        let db_mgr =
+            DatabaseManager::open(db_path).map_err(|e| CliFailure::runtime(e.to_string()))?;
+        let repo = SchemaRepository::new(db_mgr);
+        if let Some(rec) = repo
+            .get_schema(schema_uri)
+            .map_err(|e| CliFailure::runtime(e.to_string()))?
+        {
+            let res = validate_against_json_schema(&val, &rec.json_schema, "payload.data");
+            if !res.valid {
+                return Err(CliFailure::validation(res.summary()));
+            }
+            return Ok(json!({ "ok": true, "valid": true, "schema_uri": schema_uri }));
+        }
+    }
+    Err(CliFailure::validation(format!(
+        "Unknown schema URI '{schema_uri}'."
+    )))
+}
+
+pub(crate) fn run_peer_list(db: &Path) -> Result<Value, CliFailure> {
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    let peers = PeerTrustRepository::new(db_mgr)
+        .list_peers()
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "peers": peers }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_peer_add(
+    db: &Path,
+    peer_did: &str,
+    org_namespace: &str,
+    endpoint: Option<String>,
+    role_uris: Vec<String>,
+    mirror_grant: bool,
+    status: &str,
+) -> Result<Value, CliFailure> {
+    if !is_valid_did(peer_did) {
+        return Err(CliFailure::validation(format!(
+            "Invalid peer DID '{peer_did}'."
+        )));
+    }
+    if !is_valid_org_uri(org_namespace) {
+        return Err(CliFailure::validation(format!(
+            "Invalid org namespace '{org_namespace}'."
+        )));
+    }
+    if let Some(ref ep) = endpoint
+        && !is_valid_peer_endpoint_url(ep)
+    {
+        return Err(CliFailure::validation(format!(
+            "Invalid or SSRF-blocked endpoint URL '{ep}'."
+        )));
+    }
+    let pk_bytes =
+        did_to_public_key(peer_did).map_err(|e| CliFailure::validation(e.to_string()))?;
+    let parsed_status = match status.to_ascii_uppercase().as_str() {
+        "TRUSTED" => PeerTrustStatus::Trusted,
+        "PENDING" => PeerTrustStatus::Pending,
+        _ => {
+            return Err(CliFailure::validation(format!(
+                "Invalid --status '{status}'. Expected PENDING or TRUSTED."
+            )));
+        }
+    };
+    let trusted_at = if parsed_status == PeerTrustStatus::Trusted {
+        Some(Utc::now().to_rfc3339())
+    } else {
+        None
+    };
+    let rec = PeerTrustRecord {
+        peer_did: peer_did.to_owned(),
+        org_namespace: org_namespace.to_owned(),
+        root_public_key: hex::encode(pk_bytes),
+        role_uris,
+        endpoint,
+        status: parsed_status,
+        trusted_at,
+        expires_at: None,
+        introduction_id: None,
+        mirror_grant,
+    };
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    PeerTrustRepository::new(db_mgr)
+        .upsert_peer(&rec)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "peer": rec }))
+}
+
+pub(crate) fn run_peer_trust(
+    db: &Path,
+    peer_did: &str,
+    mirror_grant: Option<bool>,
+) -> Result<Value, CliFailure> {
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    let repo = PeerTrustRepository::new(db_mgr);
+    let mut rec = repo
+        .get_peer(peer_did)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?
+        .ok_or_else(|| CliFailure::validation(format!("Peer '{peer_did}' not found.")))?;
+    rec.status = PeerTrustStatus::Trusted;
+    rec.trusted_at = Some(Utc::now().to_rfc3339());
+    if let Some(mg) = mirror_grant {
+        rec.mirror_grant = mg;
+    }
+    repo.upsert_peer(&rec)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "peer": rec }))
+}
+
+pub(crate) fn run_peer_revoke(db: &Path, peer_did: &str) -> Result<Value, CliFailure> {
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    let repo = PeerTrustRepository::new(db_mgr);
+    if repo
+        .get_peer(peer_did)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?
+        .is_none()
+    {
+        return Err(CliFailure::validation(format!(
+            "Peer '{peer_did}' not found."
+        )));
+    }
+    repo.revoke_peer(peer_did)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "revoked": true, "peer_did": peer_did }))
+}
+
+pub(crate) fn run_peer_remove(db: &Path, peer_did: &str) -> Result<Value, CliFailure> {
+    let db_mgr = DatabaseManager::open(db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+    PeerTrustRepository::new(db_mgr)
+        .remove_peer(peer_did)
+        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+    Ok(json!({ "ok": true, "removed": true, "peer_did": peer_did }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_peer_introduce(
+    url: &str,
+    issuer_seed_hex: &str,
+    subject_did: &str,
+    audience_did: &str,
+    org_namespace: &str,
+    role_uris: Vec<String>,
+    endpoint: Option<String>,
+    mirror_grant: bool,
+    ttl_seconds: i64,
+    token: Option<String>,
+) -> Result<Value, CliFailure> {
+    let kp = keypair_from_seed_hex(issuer_seed_hex)
+        .map_err(|e| CliFailure::validation(e.to_string()))?;
+    let now = Utc::now().timestamp();
+    let intro = sign_introduction_token(
+        &IntroductionToken {
+            iss: kp.did.clone(),
+            sub: subject_did.to_owned(),
+            aud: audience_did.to_owned(),
+            org_namespace: org_namespace.to_owned(),
+            role_uris,
+            exp: now + ttl_seconds,
+            nbf: Some(now - 5),
+            prf: None,
+            sig: String::new(),
+        },
+        &kp.signing_key(),
+    )
+    .map_err(|e| CliFailure::validation(e.to_string()))?;
+    let client = PortusClient::new(url, token).map_err(CliFailure::from_sdk)?;
+    client
+        .introduce_peer(&intro, endpoint.as_deref(), mirror_grant)
+        .await
+        .map_err(CliFailure::from_sdk)
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn run_agent_action(action: AgentAction) -> Result<Value, CliFailure> {
+    match action {
+        AgentAction::Propose {
+            url,
+            actor_seed_hex,
+            role_uri,
+            token,
+            state_uri,
+            schema_uri,
+            data_file,
+            target_role_uri,
+            parent_packet_id,
+            state_version,
+            hop_count,
+            patch_op,
+        } => {
+            let kp = keypair_from_seed_hex(&actor_seed_hex)
+                .map_err(|e| CliFailure::validation(e.to_string()))?;
+            let data = read_json_object(&data_file)?;
+            let op = parse_patch_op(&patch_op)?;
+            let client = PortusClient::new(&url, Some(token.clone())).map_err(CliFailure::from_sdk)?;
+            let agent = AgentClient::new(client, kp.did.clone(), role_uri, token, kp.signing_key());
+            agent
+                .propose(
+                    &state_uri,
+                    target_role_uri.as_deref(),
+                    parent_packet_id,
+                    state_version,
+                    hop_count,
+                    &schema_uri,
+                    op,
+                    data,
+                )
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        AgentAction::Commit {
+            url,
+            actor_seed_hex,
+            role_uri,
+            token,
+            state_uri,
+            schema_uri,
+            data_file,
+            target_role_uri,
+            parent_packet_id,
+            state_version,
+            hop_count,
+            patch_op,
+        } => {
+            let kp = keypair_from_seed_hex(&actor_seed_hex)
+                .map_err(|e| CliFailure::validation(e.to_string()))?;
+            let data = read_json_object(&data_file)?;
+            let op = parse_patch_op(&patch_op)?;
+            let client = PortusClient::new(&url, Some(token.clone())).map_err(CliFailure::from_sdk)?;
+            let agent = AgentClient::new(client, kp.did.clone(), role_uri, token, kp.signing_key());
+            agent
+                .commit(
+                    &state_uri,
+                    target_role_uri.as_deref(),
+                    parent_packet_id,
+                    state_version,
+                    hop_count,
+                    &schema_uri,
+                    op,
+                    data,
+                )
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        AgentAction::Reject {
+            url,
+            actor_seed_hex,
+            role_uri,
+            token,
+            state_uri,
+            schema_uri,
+            parent_packet_id,
+            state_version,
+        } => {
+            let kp = keypair_from_seed_hex(&actor_seed_hex)
+                .map_err(|e| CliFailure::validation(e.to_string()))?;
+            let client = PortusClient::new(&url, Some(token.clone())).map_err(CliFailure::from_sdk)?;
+            let agent = AgentClient::new(client, kp.did.clone(), role_uri, token, kp.signing_key());
+            agent
+                .reject(&state_uri, parent_packet_id, state_version, &schema_uri)
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        AgentAction::Query {
+            url,
+            actor_seed_hex,
+            role_uri,
+            token,
+            state_uri,
+            schema_uri,
+            parent_packet_id,
+            state_version,
+        } => {
+            let kp = keypair_from_seed_hex(&actor_seed_hex)
+                .map_err(|e| CliFailure::validation(e.to_string()))?;
+            let client = PortusClient::new(&url, Some(token.clone())).map_err(CliFailure::from_sdk)?;
+            let agent = AgentClient::new(client, kp.did.clone(), role_uri, token, kp.signing_key());
+            agent
+                .query(&state_uri, parent_packet_id, state_version, &schema_uri)
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        AgentAction::Inbox {
+            url,
+            token,
+            mode,
+            limit,
+        } => {
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            let inbox = AgentInbox::new(client);
+            match mode.to_ascii_lowercase().as_str() {
+                "poll" => {
+                    let deck = inbox.poll_deck().await.map_err(CliFailure::from_sdk)?;
+                    let negotiating = inbox
+                        .poll_negotiating()
+                        .await
+                        .map_err(CliFailure::from_sdk)?;
+                    Ok(json!({
+                        "ok": true,
+                        "mode": "poll",
+                        "deck": deck,
+                        "negotiating": negotiating,
+                    }))
+                }
+                "stream" => {
+                    let mut stream = inbox
+                        .subscribe_stream()
+                        .await
+                        .map_err(CliFailure::from_sdk)?;
+                    let mut events = Vec::with_capacity(limit);
+                    while events.len() < limit {
+                        match stream.next_event().await {
+                            Some(Ok(evt)) => events.push(evt),
+                            Some(Err(e)) => return Err(CliFailure::from_sdk(e)),
+                            None => break,
+                        }
+                    }
+                    let _ = stream.close().await;
+                    Ok(json!({
+                        "ok": true,
+                        "mode": "stream",
+                        "events": events,
+                    }))
+                }
+                _ => Err(CliFailure::validation(format!(
+                    "Invalid --mode '{mode}'. Expected 'poll' or 'stream'."
+                ))),
+            }
+        }
+    }
+}
+
+pub(crate) fn run_db_action(action: DbAction) -> Result<Value, CliFailure> {
+    match action {
+        DbAction::Stats { db } => {
+            let db_mgr =
+                DatabaseManager::open(&db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let actors = ActorRepository::new(db_mgr.clone())
+                .list_actors()
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let roles = RoleRepository::new(db_mgr.clone())
+                .list_roles()
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let states = StateLedgerRepository::new(db_mgr.clone())
+                .list_state_objects(None)
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let peers = PeerTrustRepository::new(db_mgr.clone())
+                .list_peers()
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let schemas = SchemaRepository::new(db_mgr.clone())
+                .list_schemas()
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let org_ns = IdentityRepository::new(db_mgr)
+                .get_meta("org_namespace")
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+
+            let escalated = states
+                .iter()
+                .filter(|s| s.status == StateObjectStatus::Escalated)
+                .count();
+            let committed = states
+                .iter()
+                .filter(|s| s.status == StateObjectStatus::Committed)
+                .count();
+            let rejected = states
+                .iter()
+                .filter(|s| s.status == StateObjectStatus::Rejected)
+                .count();
+            let negotiating = states
+                .iter()
+                .filter(|s| s.status == StateObjectStatus::Negotiating)
+                .count();
+
+            Ok(json!({
+                "ok": true,
+                "org_namespace": org_ns,
+                "actors": actors.len(),
+                "roles": roles.len(),
+                "peers": peers.len(),
+                "custom_schemas": schemas.len(),
+                "states": {
+                    "total": states.len(),
+                    "negotiating": negotiating,
+                    "escalated": escalated,
+                    "committed": committed,
+                    "rejected": rejected,
+                }
+            }))
+        }
+        DbAction::Integrity { db } => {
+            let db_mgr =
+                DatabaseManager::open(&db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let result: String = db_mgr
+                .with_conn(|conn| {
+                    conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                        .map_err(portus_storage::StorageError::from)
+                })
+                .map_err(|e| CliFailure::runtime(e.to_string()))?;
+            Ok(json!({
+                "ok": result == "ok",
+                "integrity_check": result,
+            }))
+        }
+        DbAction::Export { db, state_uri } => {
+            let db_mgr =
+                DatabaseManager::open(&db).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let ledger = StateLedgerRepository::new(db_mgr);
+            if let Some(uri) = state_uri {
+                let state = ledger
+                    .get_state_object(&uri)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                let entries = ledger
+                    .get_ledger_history(&uri)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                Ok(json!({
+                    "ok": true,
+                    "state": state,
+                    "entries": entries,
+                }))
+            } else {
+                let states = ledger
+                    .list_state_objects(None)
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                Ok(json!({
+                    "ok": true,
+                    "states": states,
+                }))
+            }
+        }
+    }
+}
+
+pub(crate) fn install_bundled_skill(dir: Option<&Path>) -> Result<Vec<String>, CliFailure> {
+    let target_roots: Vec<std::path::PathBuf> = if let Some(explicit) = dir {
+        vec![explicit.to_path_buf()]
+    } else {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| {
+                CliFailure::runtime(
+                    "Could not determine home directory; pass --dir <PATH> explicitly.",
+                )
+            })?;
+        let candidates = [
+            home.join(".agents").join("skills"),
+            home.join(".claude").join("skills"),
+            home.join(".gemini").join("antigravity").join("skills"),
+            home.join(".codex").join("skills"),
+            home.join(".cursor").join("skills"),
+        ];
+        let existing: Vec<std::path::PathBuf> = candidates
+            .into_iter()
+            .filter(|p| p.parent().is_some_and(Path::exists))
+            .collect();
+        if existing.is_empty() {
+            vec![home.join(".agents").join("skills")]
+        } else {
+            existing
+        }
+    };
+
+    let mut installed = Vec::with_capacity(target_roots.len());
+    for root in target_roots {
+        let skill_dir = root.join("portus-protocol");
+        fs::create_dir_all(&skill_dir).map_err(|e| {
+            CliFailure::runtime(format!(
+                "Failed to create skill directory '{}': {e}",
+                skill_dir.display()
+            ))
+        })?;
+        let dest = skill_dir.join("SKILL.md");
+        fs::write(&dest, BUNDLED_SKILL_MD).map_err(|e| {
+            CliFailure::runtime(format!("Failed to write '{}': {e}", dest.display()))
+        })?;
+        installed.push(dest.display().to_string());
+    }
+    Ok(installed)
+}
+
+pub(crate) fn run_skill_action(action: SkillAction) -> Result<Value, CliFailure> {
+    match action {
+        SkillAction::Print => Ok(json!({
+            "ok": true,
+            "name": "portus-protocol",
+            "skill_markdown": BUNDLED_SKILL_MD,
+        })),
+        SkillAction::Install { dir } => {
+            let paths = install_bundled_skill(dir.as_deref())?;
+            Ok(json!({
+                "ok": true,
+                "name": "portus-protocol",
+                "installed_paths": paths,
+            }))
+        }
+    }
+}

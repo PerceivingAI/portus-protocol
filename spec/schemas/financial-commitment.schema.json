@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/financial-commitment.schema.json",
+  "title": "schema://core/financial-commitment/v1",
+  "type": "object",
+  "required": [
+    "currency",
+    "amount_usd_equivalent",
+    "vendor_or_counterparty",
+    "line_items",
+    "due_date"
+  ],
+  "properties": {
+    "currency": { "type": "string", "minLength": 1 },
+    "amount_usd_equivalent": { "type": "number", "minimum": 0 },
+    "vendor_or_counterparty": { "type": "string", "minLength": 1 },
+    "line_items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["description", "amount"],
+        "properties": {
+          "description": { "type": "string", "minLength": 1 },
+          "amount": { "type": "number" }
+        }
+      }
+    },
+    "due_date": { "type": "string", "minLength": 1 },
+    "po_reference": { "type": "string" },
+    "payment_rail": { "enum": ["ACH", "WIRE", "CARD", "CRYPTO_ESCROW"] }
+  }
+}

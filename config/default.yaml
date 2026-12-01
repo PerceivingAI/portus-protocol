@@ -1,0 +1,71 @@
+# Portus Protocol v0.1.0 — Base Daemon Defaults (`config/default.yaml`)
+# Agent-first defaults: Attention Deck web UI and Legacy Email Bridge are opt-in secondary adapters.
+protocol_version: "0.1.0"
+org_namespace: "org://personal"
+tier: 1
+
+daemon:
+  db_path: ":memory:"
+  host: "127.0.0.1"
+  port: 4110
+  default_max_autonomous_hops: 6
+  enforce_signatures: true
+
+ui:
+  enabled: false
+
+bridge:
+  email_enabled: false
+  auto_upgrade_did_discovery: false
+
+actors:
+  - key_id: "owner_human"
+    actor_type: "HUMAN"
+    display_name: "Personal Node Owner"
+    routing_endpoint: "agent://local/intermediary"
+    is_local: true
+  - key_id: "life_agent"
+    actor_type: "AGENT"
+    display_name: "Life & Calendar Sub-Agent"
+    routing_endpoint: "agent://local/life"
+    is_local: true
+  - key_id: "work_agent"
+    actor_type: "AGENT"
+    display_name: "Work & Finance Sub-Agent"
+    routing_endpoint: "agent://local/work"
+    is_local: true
+
+roles:
+  - role_uri: "role://personal/life"
+    primary_agent_key_id: "life_agent"
+    escalation_human_key_ids:
+      - "owner_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://personal/life/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 150
+      max_schedule_shift_minutes: 45
+      max_autonomous_hops: 6
+      require_human_on_external_commit: false
+
+  - role_uri: "role://personal/work"
+    primary_agent_key_id: "work_agent"
+    escalation_human_key_ids:
+      - "owner_human"
+    quorum_required: 1
+    policy:
+      allowed_namespaces:
+        - "state://personal/work/*"
+      allowed_intents:
+        - "PROPOSE"
+        - "COMMIT"
+        - "QUERY"
+      max_autonomous_spend_usd: 500
+      max_schedule_shift_minutes: 60
+      max_autonomous_hops: 6
+      require_human_on_external_commit: true

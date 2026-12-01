@@ -1,0 +1,262 @@
+{
+  "kind": "federation",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "federation-introduction-valid",
+      "token": {
+        "iss": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "sub": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D",
+        "aud": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "org_namespace": "org://acme-studio",
+        "role_uris": [
+          "role://acme-studio/accounts-payable"
+        ],
+        "exp": 1893456000,
+        "nbf": 1767225600,
+        "sig": "16PXxznbvu5RjIyLffPZ8A5ssV06feWkpa8ZTQjl10RyxyJbiO0pduQ5itRLRTa6-TyqKHz7pUqxQeVJ4UgMBw"
+      },
+      "pinned_root_did_or_key": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "expected_audience_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "federation-introduction-wrong-root",
+      "token": {
+        "iss": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "sub": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D",
+        "aud": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "org_namespace": "org://acme-studio",
+        "role_uris": [
+          "role://acme-studio/accounts-payable"
+        ],
+        "exp": 1893456000,
+        "nbf": 1767225600,
+        "sig": "16PXxznbvu5RjIyLffPZ8A5ssV06feWkpa8ZTQjl10RyxyJbiO0pduQ5itRLRTa6-TyqKHz7pUqxQeVJ4UgMBw"
+      },
+      "pinned_root_did_or_key": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+      "expected_audience_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "pinned root"
+      }
+    },
+    {
+      "id": "federation-introduction-wrong-audience",
+      "token": {
+        "iss": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "sub": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D",
+        "aud": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "org_namespace": "org://acme-studio",
+        "role_uris": [
+          "role://acme-studio/accounts-payable"
+        ],
+        "exp": 1893456000,
+        "nbf": 1767225600,
+        "sig": "16PXxznbvu5RjIyLffPZ8A5ssV06feWkpa8ZTQjl10RyxyJbiO0pduQ5itRLRTa6-TyqKHz7pUqxQeVJ4UgMBw"
+      },
+      "pinned_root_did_or_key": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "expected_audience_did": "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM",
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "audience"
+      }
+    },
+    {
+      "id": "federation-introduction-expired",
+      "token": {
+        "iss": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "sub": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D",
+        "aud": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "org_namespace": "org://acme-studio",
+        "role_uris": [
+          "role://acme-studio/accounts-payable"
+        ],
+        "exp": 1893456000,
+        "nbf": 1767225600,
+        "sig": "16PXxznbvu5RjIyLffPZ8A5ssV06feWkpa8ZTQjl10RyxyJbiO0pduQ5itRLRTa6-TyqKHz7pUqxQeVJ4UgMBw"
+      },
+      "pinned_root_did_or_key": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "expected_audience_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+      "now_epoch_seconds": 1893456001,
+      "expect": {
+        "valid": false,
+        "reason_contains": "expired"
+      }
+    },
+    {
+      "id": "federation-introduction-tampered",
+      "token": {
+        "iss": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "sub": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D",
+        "aud": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "org_namespace": "org://tampered",
+        "role_uris": [
+          "role://acme-studio/accounts-payable"
+        ],
+        "exp": 1893456000,
+        "nbf": 1767225600,
+        "sig": "16PXxznbvu5RjIyLffPZ8A5ssV06feWkpa8ZTQjl10RyxyJbiO0pduQ5itRLRTa6-TyqKHz7pUqxQeVJ4UgMBw"
+      },
+      "pinned_root_did_or_key": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "expected_audience_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "signature"
+      }
+    },
+    {
+      "id": "federation-node-identity-valid",
+      "node_identity": {
+        "node_did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "org_namespace": "org://acme-studio",
+        "protocol_version": "0.1.0",
+        "root_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "key_history": [
+          {
+            "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+            "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "valid_from": "2026-10-18T09:00:00.000Z",
+            "valid_to": null
+          }
+        ],
+        "signature": "GiOIqdxFTVgJ_K46BYPPLHvvqhOhNvpvV6acI-JCJ_qMW4BrNaSbXcaDsakI3QU_Y-mmN6famLf4RHq7_dkoBw"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "federation-node-identity-tampered",
+      "node_identity": {
+        "node_did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "org_namespace": "org://tampered",
+        "protocol_version": "0.1.0",
+        "root_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "key_history": [
+          {
+            "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+            "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "valid_from": "2026-10-18T09:00:00.000Z",
+            "valid_to": null
+          }
+        ],
+        "signature": "GiOIqdxFTVgJ_K46BYPPLHvvqhOhNvpvV6acI-JCJ_qMW4BrNaSbXcaDsakI3QU_Y-mmN6famLf4RHq7_dkoBw"
+      },
+      "expect": {
+        "valid": false,
+        "reason_contains": "signature"
+      }
+    },
+    {
+      "id": "federation-node-identity-discovery-valid",
+      "node_identity": {
+        "node_did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "org_namespace": "org://acme-studio",
+        "protocol_version": "0.1.0",
+        "root_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "key_history": [
+          {
+            "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+            "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "valid_from": "2026-10-18T09:00:00.000Z",
+            "valid_to": null
+          }
+        ],
+        "protocol_features": [
+          "a2a-discovery",
+          "declarative-schemas"
+        ],
+        "advertised_roles": [
+          {
+            "role_uri": "role://acme-studio/accounts-payable",
+            "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+            "allowed_intents": [
+              "PROPOSE",
+              "COMMIT",
+              "QUERY"
+            ],
+            "allowed_namespaces": [
+              "state://acme-studio/invoices/*"
+            ],
+            "accepted_schemas": [
+              "schema://core/task-negotiation/v1"
+            ],
+            "quorum_required": 1
+          }
+        ],
+        "schemas": [
+          {
+            "schema_uri": "schema://core/task-negotiation/v1",
+            "name": "task-negotiation",
+            "sha256": "17b3f4f947fa8826ba34d2e1e2c6acf7a3ffbe71094c37b736cef1366ad32bc2",
+            "declarative": true
+          }
+        ],
+        "signature": "fVRHcgHlwPR15onS5xWC5expsTXU3XKSqt5ib6ni8YAKBkRv9ZQclWCmVg1Yys8qwvcvNxUsLI5X-uZ2FO00BQ"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "federation-node-identity-tampered-roles",
+      "node_identity": {
+        "node_did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "org_namespace": "org://acme-studio",
+        "protocol_version": "0.1.0",
+        "root_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "key_history": [
+          {
+            "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+            "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "valid_from": "2026-10-18T09:00:00.000Z",
+            "valid_to": null
+          }
+        ],
+        "protocol_features": [
+          "a2a-discovery",
+          "declarative-schemas"
+        ],
+        "advertised_roles": [
+          {
+            "role_uri": "role://acme-studio/accounts-payable",
+            "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+            "allowed_intents": [
+              "PROPOSE",
+              "COMMIT",
+              "QUERY",
+              "RESOLVE"
+            ],
+            "allowed_namespaces": [
+              "state://acme-studio/invoices/*"
+            ],
+            "accepted_schemas": [
+              "schema://core/task-negotiation/v1"
+            ],
+            "quorum_required": 1
+          }
+        ],
+        "schemas": [
+          {
+            "schema_uri": "schema://core/task-negotiation/v1",
+            "name": "task-negotiation",
+            "sha256": "17b3f4f947fa8826ba34d2e1e2c6acf7a3ffbe71094c37b736cef1366ad32bc2",
+            "declarative": true
+          }
+        ],
+        "signature": "fVRHcgHlwPR15onS5xWC5expsTXU3XKSqt5ib6ni8YAKBkRv9ZQclWCmVg1Yys8qwvcvNxUsLI5X-uZ2FO00BQ"
+      },
+      "expect": {
+        "valid": false,
+        "reason_contains": "signature"
+      }
+    }
+  ]
+}

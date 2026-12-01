@@ -1,0 +1,34 @@
+[package]
+name = "portus-protocol-cli"
+description = "Single static `portus-protocol` binary (daemon, JSON-native agent CLI, conformance runner, relay)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "portus-protocol"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+ed25519-dalek = { workspace = true }
+hex = { workspace = true }
+portus-core = { workspace = true }
+portus-daemon = { workspace = true }
+portus-policy = { workspace = true }
+portus-sdk = { workspace = true }
+portus-storage = { workspace = true }
+portus-transport = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+zeroize = { workspace = true }
+
+[lints]
+workspace = true

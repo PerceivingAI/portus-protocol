@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/deliverable-handoff.schema.json",
+  "title": "schema://core/deliverable-handoff/v1",
+  "type": "object",
+  "required": [
+    "milestone_id",
+    "title",
+    "artifact_uris",
+    "acceptance_status"
+  ],
+  "properties": {
+    "milestone_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "artifact_uris": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "scope_delta_usd": { "type": "number", "minimum": 0 },
+    "deadline_delta_minutes": { "type": "number" },
+    "acceptance_status": {
+      "enum": ["PENDING", "ACCEPTED", "REVISION_REQUESTED"]
+    }
+  }
+}

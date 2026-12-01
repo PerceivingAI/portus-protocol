@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/node-identity.schema.json",
+  "title": "Portus NodeIdentityDocument v0.1.0",
+  "type": "object",
+  "required": ["node_did", "org_namespace", "protocol_version", "root_public_key", "key_history", "signature"],
+  "properties": {
+    "node_did": { "type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$" },
+    "org_namespace": { "type": "string", "pattern": "^org:\\/\\/[a-z0-9][a-z0-9-_]{0,62}$" },
+    "protocol_version": { "const": "0.1.0" },
+    "root_public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "key_history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["did", "public_key_hex", "valid_from", "valid_to"],
+        "properties": {
+          "did": { "type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$" },
+          "public_key_hex": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "valid_from": { "type": "string" },
+          "valid_to": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "protocol_features": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "advertised_roles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role_uri", "primary_agent_did", "allowed_intents", "allowed_namespaces"],
+        "properties": {
+          "role_uri": { "type": "string", "pattern": "^role:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}$" },
+          "primary_agent_did": { "type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$" },
+          "allowed_intents": {
+            "type": "array",
+            "items": { "enum": ["PROPOSE", "COMMIT", "ESCALATE", "RESOLVE", "REJECT", "QUERY"] }
+          },
+          "allowed_namespaces": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "accepted_schemas": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^schema:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}\\/v[1-9][0-9]*$" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["schema_uri", "name", "sha256", "declarative"],
+        "properties": {
+          "schema_uri": { "type": "string", "pattern": "^schema:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}\\/v[1-9][0-9]*$" },
+          "name": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "declarative": { "type": "boolean" }
+        }
+      }
+    },
+    "signature": { "type": "string", "minLength": 1 }
+  }
+}

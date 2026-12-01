@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/intent-packet.schema.json",
+  "title": "Portus IntentPacket v0.1.0",
+  "type": "object",
+  "required": [
+    "packet_id",
+    "protocol_version",
+    "timestamp",
+    "sender",
+    "target",
+    "state_context",
+    "intent",
+    "payload",
+    "gatekeeper",
+    "signature"
+  ],
+  "properties": {
+    "packet_id": { "type": "string", "minLength": 1 },
+    "protocol_version": { "const": "0.1.0" },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ISO-8601 timestamp accepted by Date.parse. Freshness is not enforced by protocol 0.1.0."
+    },
+    "sender": {
+      "type": "object",
+      "required": ["actor_did", "on_behalf_of_role", "capability_token"],
+      "properties": {
+        "actor_did": {
+          "type": "string",
+          "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+        },
+        "on_behalf_of_role": {
+          "type": "string",
+          "pattern": "^role:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}$"
+        },
+        "capability_token": { "type": "string", "minLength": 1 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "anyOf": [
+        { "required": ["role_uri"] },
+        { "required": ["actor_did"] }
+      ],
+      "properties": {
+        "role_uri": {
+          "type": "string",
+          "pattern": "^role:\\/\\/[a-z0-9][a-z0-9-_]{0,62}\\/[a-z0-9][a-z0-9-_]{0,62}$"
+        },
+        "actor_did": {
+          "type": "string",
+          "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+        }
+      }
+    },
+    "state_context": {
+      "type": "object",
+      "required": [
+        "state_uri",
+        "parent_packet_id",
+        "state_version",
+        "hop_count"
+      ],
+      "properties": {
+        "state_uri": {
+          "type": "string",
+          "pattern": "^state:\\/\\/([a-z0-9][a-z0-9-_]{0,62})\\/([a-z0-9][a-z0-9-_]{0,62})\\/([a-zA-Z0-9][a-zA-Z0-9-_.:]{0,127})$"
+        },
+        "parent_packet_id": {
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "state_version": { "type": "integer", "minimum": 1 },
+        "hop_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "intent": {
+      "enum": ["PROPOSE", "COMMIT", "ESCALATE", "RESOLVE", "REJECT", "QUERY"]
+    },
+    "resolves_to_intent": {
+      "enum": ["COMMIT", "PROPOSE", "REJECT"],
+      "description": "Optional signed resolution outcome permitted only when intent is RESOLVE. Defaults to COMMIT when omitted."
+    },
+    "payload": {
+      "type": "object",
+      "required": ["schema_uri", "patch_op", "data"],
+      "properties": {
+        "schema_uri": {
+          "type": "string",
+          "pattern": "^schema:\\/\\/([a-z0-9][a-z0-9-_]{0,62})\\/([a-z0-9][a-z0-9-_]{0,62})\\/v([1-9][0-9]*)$"
+        },
+        "patch_op": { "enum": ["MERGE", "REPLACE", "APPEND"] },
+        "data": { "type": "object" }
+      }
+    },
+    "gatekeeper": {
+      "type": "object",
+      "required": ["within_role_policy"],
+      "properties": {
+        "within_role_policy": { "type": "boolean" },
+        "breach_reasons": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "trust_proof": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "enum": ["ORG_INTERNAL", "KNOWN_PEER", "INTRO_TOKEN", "LEGACY_BRIDGE"]
+            },
+            "proof_token": { "type": "string" }
+          }
+        }
+      }
+    },
+    "a2h_presentation": {
+      "type": "object",
+      "required": ["urgency", "headline"],
+      "properties": {
+        "urgency": {
+          "enum": ["CRITICAL_INTERRUPT", "NEXT_BREAK", "AMBIENT_DIGEST"]
+        },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "decision_controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["action_id", "label", "resolves_to_intent"],
+            "properties": {
+              "action_id": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "resolves_to_intent": { "enum": ["COMMIT", "PROPOSE", "REJECT"] },
+              "preset_payload_override": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64url Ed25519 signature over RFC 8785 canonical JSON excluding signature."
+    }
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "kind": "capability",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "cap-valid",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "subject_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "cap-wrong-subject",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "subject_did": "did:key:z6Mkgxj2R3HLtQRpPnvfvpuKEceSqf3tZHBjdmZ3fFz3JHGG"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "subject"
+      }
+    },
+    {
+      "id": "cap-wrong-audience",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiJkaWQ6a2V5Ono2TWt1UFJaTlJ0VWtyaEJaMUwxMTlpR1cycm1XTmhQaXFvdlVHRGZoU3pCREMxRCIsImV4cCI6MTg5MzQ1NjAwMCwiaXNzIjoiZGlkOmtleTp6Nk1rZWhSZ2Y3eUpiZ2FHZllzZG9Bc0tkQlBFM2RqMkNZaG93UWRjanFTSmd2VmQiLCJuYmYiOjE3NjcyMjU2MDAsInJvbGVfdXJpIjoicm9sZTovL2FjbWUtc3R1ZGlvL2FjY291bnRzLXBheWFibGUiLCJzaWciOiI0TFhfc2NBQTFZZllGTHNqMGF4cmpnWFFZcGV3R2YyMUsyWkFpVTE2aXQ0UGtwNXNJel9taXFLRUJDZndFX1BLM2VHX015eG1YSS1WYnhQekF4Z0dDQSIsInN1YiI6ImRpZDprZXk6ejZNa2hGd1hORldvc0xldWd2U2Y0d2NMOXQzdXVSWHVlR1NGVFJnU3ZIaFdqNUcyIn0",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "audience_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "audience"
+      }
+    },
+    {
+      "id": "cap-wrong-role",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/design",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "role_uri"
+      }
+    },
+    {
+      "id": "cap-state-outside-attenuation",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/design/del_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "do not authorize"
+      }
+    },
+    {
+      "id": "cap-intent-not-allowed",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "PROPOSE"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "do not authorize"
+      }
+    },
+    {
+      "id": "cap-expired",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1893456001,
+      "expect": {
+        "valid": false,
+        "reason_contains": "expired"
+      }
+    },
+    {
+      "id": "cap-not-yet-valid",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6Im16Q1JIdXFLUU9PTkYwTGY5d0gzWW04X052Y1lWc2t0OGh4YkFiOVJRS01CQ1JNWXlGdHNJRE9qRHI4WGJJYlNPVFVneTVtdnk5UXgwNUdBUlNiM0RRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1767225599,
+      "expect": {
+        "valid": false,
+        "reason_contains": "not valid before"
+      }
+    },
+    {
+      "id": "cap-prf-rejected",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicHJmIjpbInBhcmVudC10b2tlbi1oYXNoIl0sInJvbGVfdXJpIjoicm9sZTovL2FjbWUtc3R1ZGlvL2FjY291bnRzLXBheWFibGUiLCJzaWciOiIzRWVmYy1JbnozM2RFaE8xaE1ReXY4MnZXbUxZM3RBVFZOMS0wemtRZU1CZTJqUFA3UEQ5VWhKWUhSMlhKc1VUdXFWWnJ0UU1WYjlYWEYtM3AycmhBUSIsInN1YiI6ImRpZDprZXk6ejZNa2hGd1hORldvc0xldWd2U2Y0d2NMOXQzdXVSWHVlR1NGVFJnU3ZIaFdqNUcyIn0",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "prf"
+      }
+    },
+    {
+      "id": "cap-prf-delegated-valid",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo0MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy9pbnZfY29uZl8wMDEifV0sImF1ZCI6IioiLCJleHAiOjE4NTAwMDAwMDAsImlzcyI6ImRpZDprZXk6ejZNa2hGd1hORldvc0xldWd2U2Y0d2NMOXQzdXVSWHVlR1NGVFJnU3ZIaFdqNUcyIiwibmJmIjoxNzY3MjI1NjAwLCJwcmYiOlsiZXlKaGRIUWlPbHQ3SW1OaGJpSTZJa05QVFUxSlZDSXNJbTVpSWpwN0ltMWhlRjloYlc5MWJuUmZkWE5rSWpvMU1EQjlMQ0ozYVhSb0lqb2ljM1JoZEdVNkx5OWhZMjFsTFhOMGRXUnBieTlwYm5admFXTmxjeThxSW4xZExDSmhkV1FpT2lJcUlpd2laWGh3SWpveE9Ea3pORFUyTURBd0xDSnBjM01pT2lKa2FXUTZhMlY1T25vMlRXdGxhRkpuWmpkNVNtSm5ZVWRtV1hOa2IwRnpTMlJDVUVVelpHb3lRMWxvYjNkUlpHTnFjVk5LWjNaV1pDSXNJbTVpWmlJNk1UYzJOekl5TlRZd01Dd2ljbTlzWlY5MWNta2lPaUp5YjJ4bE9pOHZZV050WlMxemRIVmthVzh2WVdOamIzVnVkSE10Y0dGNVlXSnNaU0lzSW5OcFp5STZJbTE2UTFKSWRYRkxVVTlQVGtZd1RHWTVkMGd6V1cwNFgwNTJZMWxXYzJ0ME9HaDRZa0ZpT1ZKUlMwMUNRMUpOV1hsR2RITkpSRTlxUkhJNFdHSkpZbE5QVkZWbmVUVnRkbms1VVhnd05VZEJVbE5pTTBSUklpd2ljM1ZpSWpvaVpHbGtPbXRsZVRwNk5rMXJhRVozV0U1R1YyOXpUR1YxWjNaVFpqUjNZMHc1ZEROMWRWSllkV1ZIVTBaVVVtZFRka2hvVjJvMVJ6SWlmUSJdLCJyb2xlX3VyaSI6InJvbGU6Ly9hY21lLXN0dWRpby9hY2NvdW50cy1wYXlhYmxlIiwic2lnIjoibzRwNWthYlJPRDdORjluYjAtVWREZ3Z5bThTam5hNzd2cUpfNXlaQXRULTRVb0hqTThCZFEyaUJmSWNKQXpZeXp1TnNHdEpBLV84dkoxcEp1X2luQmciLCJzdWIiOiJkaWQ6a2V5Ono2TWt1UFJaTlJ0VWtyaEJaMUwxMTlpR1cycm1XTmhQaXFvdlVHRGZoU3pCREMxRCJ9",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "subject_did": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "cap-prf-widened-rejected",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo5OTk5fSwid2l0aCI6InN0YXRlOi8vYWNtZS1zdHVkaW8vaW52b2ljZXMvKiJ9XSwiYXVkIjoiKiIsImV4cCI6MTg1MDAwMDAwMCwiaXNzIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIiLCJuYmYiOjE3NjcyMjU2MDAsInByZiI6WyJleUpoZEhRaU9sdDdJbU5oYmlJNklrTlBUVTFKVkNJc0ltNWlJanA3SW0xaGVGOWhiVzkxYm5SZmRYTmtJam8xTURCOUxDSjNhWFJvSWpvaWMzUmhkR1U2THk5aFkyMWxMWE4wZFdScGJ5OXBiblp2YVdObGN5OHFJbjFkTENKaGRXUWlPaUlxSWl3aVpYaHdJam94T0Rrek5EVTJNREF3TENKcGMzTWlPaUprYVdRNmEyVjVPbm8yVFd0bGFGSm5aamQ1U21KbllVZG1XWE5rYjBGelMyUkNVRVV6WkdveVExbG9iM2RSWkdOcWNWTktaM1pXWkNJc0ltNWlaaUk2TVRjMk56SXlOVFl3TUN3aWNtOXNaVjkxY21raU9pSnliMnhsT2k4dllXTnRaUzF6ZEhWa2FXOHZZV05qYjNWdWRITXRjR0Y1WVdKc1pTSXNJbk5wWnlJNkltMTZRMUpJZFhGTFVVOVBUa1l3VEdZNWQwZ3pXVzA0WDA1MlkxbFdjMnQwT0doNFlrRmlPVkpSUzAxQ1ExSk5XWGxHZEhOSlJFOXFSSEk0V0dKSllsTlBWRlZuZVRWdGRuazVVWGd3TlVkQlVsTmlNMFJSSWl3aWMzVmlJam9pWkdsa09tdGxlVHA2TmsxcmFFWjNXRTVHVjI5elRHVjFaM1pUWmpSM1kwdzVkRE4xZFZKWWRXVkhVMFpVVW1kVGRraG9WMm8xUnpJaWZRIl0sInJvbGVfdXJpIjoicm9sZTovL2FjbWUtc3R1ZGlvL2FjY291bnRzLXBheWFibGUiLCJzaWciOiI1djczSGkxOTFCRDNpa2R6M3JqXzc5NkV2ZUdyRC1oVTROU3RzWDREWjNGWTBseGY3SFMxelBhamFQWW5DUldXY0liYVkzanRmRjBoa2UyRmt6UlZDQSIsInN1YiI6ImRpZDprZXk6ejZNa3VQUlpOUnRVa3JoQloxTDExOWlHVzJybVdOaFBpcW92VUdEZmhTekJEQzFEIn0",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "subject_did": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "exceeds parent"
+      }
+    },
+    {
+      "id": "cap-prf-broken-chain-rejected",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIndpdGgiOiJzdGF0ZTovL2FjbWUtc3R1ZGlvL2ludm9pY2VzL2ludl9jb25mXzAwMSJ9XSwiYXVkIjoiKiIsImV4cCI6MTg1MDAwMDAwMCwiaXNzIjoiZGlkOmtleTp6Nk1rZzI2amN6RGlxc1BLNG1vbWZ2aFpUVHlGZWZXRXl4WWlTaXNGSjJ3V0pGa2ciLCJuYmYiOjE3NjcyMjU2MDAsInByZiI6WyJleUpoZEhRaU9sdDdJbU5oYmlJNklrTlBUVTFKVkNJc0ltNWlJanA3SW0xaGVGOWhiVzkxYm5SZmRYTmtJam8xTURCOUxDSjNhWFJvSWpvaWMzUmhkR1U2THk5aFkyMWxMWE4wZFdScGJ5OXBiblp2YVdObGN5OHFJbjFkTENKaGRXUWlPaUlxSWl3aVpYaHdJam94T0Rrek5EVTJNREF3TENKcGMzTWlPaUprYVdRNmEyVjVPbm8yVFd0bGFGSm5aamQ1U21KbllVZG1XWE5rYjBGelMyUkNVRVV6WkdveVExbG9iM2RSWkdOcWNWTktaM1pXWkNJc0ltNWlaaUk2TVRjMk56SXlOVFl3TUN3aWNtOXNaVjkxY21raU9pSnliMnhsT2k4dllXTnRaUzF6ZEhWa2FXOHZZV05qYjNWdWRITXRjR0Y1WVdKc1pTSXNJbk5wWnlJNkltMTZRMUpJZFhGTFVVOVBUa1l3VEdZNWQwZ3pXVzA0WDA1MlkxbFdjMnQwT0doNFlrRmlPVkpSUzAxQ1ExSk5XWGxHZEhOSlJFOXFSSEk0V0dKSllsTlBWRlZuZVRWdGRuazVVWGd3TlVkQlVsTmlNMFJSSWl3aWMzVmlJam9pWkdsa09tdGxlVHA2TmsxcmFFWjNXRTVHVjI5elRHVjFaM1pUWmpSM1kwdzVkRE4xZFZKWWRXVkhVMFpVVW1kVGRraG9WMm8xUnpJaWZRIl0sInJvbGVfdXJpIjoicm9sZTovL2FjbWUtc3R1ZGlvL2FjY291bnRzLXBheWFibGUiLCJzaWciOiJ6TWRxTkJTUXoxTjZlWm1sVFg0S2RZSFAxS1p6TUJYYV9qU3dGZmh4YkZpSWMtaGJQdWxZTWlKVjdJMW1ZQUxWSTdQallDRE5HVXh2VEZycFlsSHBEZyIsInN1YiI6ImRpZDprZXk6ejZNa3VQUlpOUnRVa3JoQloxTDExOWlHVzJybVdOaFBpcW92VUdEZmhTekJEQzFEIn0",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT",
+        "subject_did": "did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "chain broken"
+      }
+    },
+    {
+      "id": "cap-wildcard-resource",
+      "token": "eyJhdHQiOlt7ImNhbiI6IioiLCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6IkdrRjVTSzlWdE9UOTROeDBwOHhQcWNnRWRIbnUySnlRMFF3ZG5nbW54VElybHpOU1NxdTJTTkZHZjBHWkU2S183SHo1eVdISUsxUF9tMVZwVTRTcUJRIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "cap-tampered-signature",
+      "token": "eyJhdHQiOlt7ImNhbiI6IkNPTU1JVCIsIm5iIjp7Im1heF9hbW91bnRfdXNkIjo1MDB9LCJ3aXRoIjoic3RhdGU6Ly9hY21lLXN0dWRpby9pbnZvaWNlcy8qIn1dLCJhdWQiOiIqIiwiZXhwIjoxODkzNDU2MDAwLCJpc3MiOiJkaWQ6a2V5Ono2TWtlaFJnZjd5SmJnYUdmWXNkb0FzS2RCUEUzZGoyQ1lob3dRZGNqcVNKZ3ZWZCIsIm5iZiI6MTc2NzIyNTYwMCwicm9sZV91cmkiOiJyb2xlOi8vYWNtZS1zdHVkaW8vYWNjb3VudHMtcGF5YWJsZSIsInNpZyI6IkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIiwic3ViIjoiZGlkOmtleTp6Nk1raEZ3WE5GV29zTGV1Z3ZTZjR3Y0w5dDN1dVJYdWVHU0ZUUmdTdkhoV2o1RzIifQ",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "signature"
+      }
+    },
+    {
+      "id": "cap-malformed-token",
+      "token": "not*base64!",
+      "issuer_key": "root",
+      "expected": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "intent": "COMMIT"
+      },
+      "now_epoch_seconds": 1780000000,
+      "expect": {
+        "valid": false,
+        "reason_contains": "Malformed capability token"
+      }
+    }
+  ]
+}

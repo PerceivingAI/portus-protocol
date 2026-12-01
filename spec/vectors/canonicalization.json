@@ -1,0 +1,110 @@
+{
+  "kind": "canonicalization",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "canon-object-key-order",
+      "input": {
+        "b": 2,
+        "a": 1,
+        "nested": {
+          "z": true,
+          "y": null
+        }
+      },
+      "expect": {
+        "canonical": "{\"a\":1,\"b\":2,\"nested\":{\"y\":null,\"z\":true}}"
+      }
+    },
+    {
+      "id": "canon-array-preserves-order",
+      "input": {
+        "list": [
+          3,
+          1,
+          2
+        ],
+        "empty": []
+      },
+      "expect": {
+        "canonical": "{\"empty\":[],\"list\":[3,1,2]}"
+      }
+    },
+    {
+      "id": "canon-string-escapes",
+      "input": {
+        "value": "line\nquote\"backslash\\"
+      },
+      "expect": {
+        "canonical": "{\"value\":\"line\\nquote\\\"backslash\\\\\"}"
+      }
+    },
+    {
+      "id": "canon-unicode-key-order",
+      "input": {
+        "é": "e-acute",
+        "z": "last",
+        "A": "first"
+      },
+      "expect": {
+        "canonical": "{\"A\":\"first\",\"z\":\"last\",\"é\":\"e-acute\"}"
+      }
+    },
+    {
+      "id": "canon-negative-zero",
+      "input_special": "negative_zero",
+      "expect": {
+        "canonical": "0"
+      }
+    },
+    {
+      "id": "canon-nan-rejected",
+      "input_special": "NaN",
+      "expect": {
+        "error_contains": "non-finite"
+      }
+    },
+    {
+      "id": "canon-infinity-rejected",
+      "input_special": "Infinity",
+      "expect": {
+        "error_contains": "non-finite"
+      }
+    },
+    {
+      "id": "canon-float-fixed",
+      "input": 0.000001,
+      "expect": {
+        "canonical": "0.000001"
+      }
+    },
+    {
+      "id": "canon-large-fixed",
+      "input": 100000000000000000000,
+      "expect": {
+        "canonical": "100000000000000000000"
+      }
+    },
+    {
+      "id": "canon-large-exponent",
+      "input": 1e+21,
+      "expect": {
+        "canonical": "1e+21"
+      }
+    },
+    {
+      "id": "canon-empty-object",
+      "input": {},
+      "expect": {
+        "canonical": "{}"
+      }
+    },
+    {
+      "id": "canon-empty-array",
+      "input": [],
+      "expect": {
+        "canonical": "[]"
+      }
+    }
+  ]
+}

@@ -1,0 +1,387 @@
+{
+  "kind": "signature",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "sig-role-valid",
+      "artifact": "role_contract",
+      "key_id": "root",
+      "body": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sig-role-tampered",
+      "artifact": "role_contract",
+      "key_id": "root",
+      "body": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 1,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-role-wrong-key",
+      "artifact": "role_contract",
+      "key_id": "agent_ap",
+      "body": {
+        "role_uri": "role://acme-studio/accounts-payable",
+        "org_namespace": "org://acme-studio",
+        "primary_agent_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+        "escalation_human_dids": [
+          "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+          "did:key:z6MktFovzcapNZyZBWzFJpCXf26B8XLKdXtwfwnXXFebPgzM"
+        ],
+        "quorum_required": 2,
+        "policy": {
+          "allowed_namespaces": [
+            "state://acme-studio/invoices/*"
+          ],
+          "allowed_intents": [
+            "PROPOSE",
+            "COMMIT",
+            "ESCALATE",
+            "RESOLVE",
+            "REJECT",
+            "QUERY"
+          ],
+          "max_autonomous_spend_usd": 1000,
+          "max_schedule_shift_minutes": 120,
+          "max_autonomous_hops": 6,
+          "require_human_on_external_commit": true
+        },
+        "updated_at": "2026-10-18T09:00:00.000Z",
+        "org_root_signature": "o445dPP79ug42K6r7iUgrrYkkpJ9k6bHVKNwQMt_KNIqv-piis5CmPUiqloo-BfOIkBKttBBXCv1OhgZXgOSAw"
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-packet-valid",
+      "artifact": "intent_packet",
+      "key_id": "agent_ap",
+      "body": {
+        "packet_id": "pkt_conf_base",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 900,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "Y8V1xRuA_Y0px9WGFOWf6SqPnKXt4umC_yP4qrPH6zXGqhfX4tcKDCbHggpSY_IdXoJf6cweGH7djTDBlHPFCw"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sig-packet-tampered",
+      "artifact": "intent_packet",
+      "key_id": "agent_ap",
+      "body": {
+        "packet_id": "pkt_conf_base",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 1,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "Y8V1xRuA_Y0px9WGFOWf6SqPnKXt4umC_yP4qrPH6zXGqhfX4tcKDCbHggpSY_IdXoJf6cweGH7djTDBlHPFCw"
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-packet-wrong-did",
+      "artifact": "intent_packet",
+      "key_id": "human_alice",
+      "body": {
+        "packet_id": "pkt_conf_base",
+        "protocol_version": "0.1.0",
+        "timestamp": "2026-10-18T10:00:00.000Z",
+        "sender": {
+          "actor_did": "did:key:z6MkhFwXNFWosLeugvSf4wcL9t3uuRXueGSFTRgSvHhWj5G2",
+          "on_behalf_of_role": "role://acme-studio/accounts-payable",
+          "capability_token": "TOKEN_PLACEHOLDER"
+        },
+        "target": {
+          "role_uri": "role://acme-studio/accounts-payable"
+        },
+        "state_context": {
+          "state_uri": "state://acme-studio/invoices/inv_conf_001",
+          "parent_packet_id": null,
+          "state_version": 1,
+          "hop_count": 0
+        },
+        "intent": "COMMIT",
+        "payload": {
+          "schema_uri": "schema://core/financial-commitment/v1",
+          "patch_op": "REPLACE",
+          "data": {
+            "currency": "USD",
+            "amount_usd_equivalent": 900,
+            "vendor_or_counterparty": "RenderFarm Infrastructure LLC",
+            "line_items": [
+              {
+                "description": "GPU hours",
+                "amount": 900
+              }
+            ],
+            "due_date": "2026-11-01T00:00:00.000Z",
+            "po_reference": "PO-100"
+          }
+        },
+        "gatekeeper": {
+          "within_role_policy": true,
+          "trust_proof": {
+            "type": "ORG_INTERNAL"
+          }
+        },
+        "signature": "Y8V1xRuA_Y0px9WGFOWf6SqPnKXt4umC_yP4qrPH6zXGqhfX4tcKDCbHggpSY_IdXoJf6cweGH7djTDBlHPFCw"
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-resolution-envelope",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "human_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "action_id": "APPROVE_ONCE",
+        "resolves_to_intent": "COMMIT",
+        "timestamp": "2026-10-18T10:05:00.000Z"
+      },
+      "signature": "2t5DcHRh3N3s5UP0ltG5D7mMtcV3ktbvY2hHn4IMJFUB7opRCUFUlQbaBNZbo5awhuRnVgOou2LnMo4oCFLsBQ",
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sig-resolution-padded",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "human_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "action_id": "APPROVE_ONCE",
+        "resolves_to_intent": "COMMIT",
+        "timestamp": "2026-10-18T10:05:00.000Z"
+      },
+      "signature": "2t5DcHRh3N3s5UP0ltG5D7mMtcV3ktbvY2hHn4IMJFUB7opRCUFUlQbaBNZbo5awhuRnVgOou2LnMo4oCFLsBQ==",
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-resolution-whitespace",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "human_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "action_id": "APPROVE_ONCE",
+        "resolves_to_intent": "COMMIT",
+        "timestamp": "2026-10-18T10:05:00.000Z"
+      },
+      "signature": " 2t5DcHRh3N3s5UP0ltG5D7mMtcV3ktbvY2hHn4IMJFUB7opRCUFUlQbaBNZbo5awhuRnVgOou2LnMo4oCFLsBQ",
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-resolution-standard-base64",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "human_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "action_id": "APPROVE_ONCE",
+        "resolves_to_intent": "COMMIT",
+        "timestamp": "2026-10-18T10:05:00.000Z"
+      },
+      "signature": "2t5DcHRh3N3s5UP0ltG5D7mMtcV3ktbvY2hHn4IMJFUB7opRCUFUlQbaBNZbo5awhuRnVgOou2LnMo4oCFLsBQ==",
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-resolution-pad-bits",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "state_uri": "state://acme-studio/invoices/inv_conf_001",
+        "human_did": "did:key:z6Mkg26jczDiqsPK4momfvhZTTyFefWEyxYiSisFJ2wWJFkg",
+        "action_id": "APPROVE_ONCE",
+        "resolves_to_intent": "COMMIT",
+        "timestamp": "2026-10-18T10:05:00.000Z"
+      },
+      "signature": "2t5DcHRh3N3s5UP0ltG5D7mMtcV3ktbvY2hHn4IMJFUB7opRCUFUlQbaBNZbo5awhuRnVgOou2LnMo4oCFLsBR",
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "sig-revocation",
+      "artifact": "canonical",
+      "key_id": "root",
+      "body": {
+        "type": "REVOCATION",
+        "subject_did": "did:key:z6Mkjppjwd12cSzdhduNMf3reWgxgkUn7WFM3pnA5f3gFcLj",
+        "scope": "ALL",
+        "scope_ref": null,
+        "effective_at": "2026-10-18T09:00:00.000Z",
+        "reason": "Conformance fixture"
+      },
+      "signature": "jz-K8J4YmqufnG102mb2f3w-ixnCtsMIcv90uRJKi9bnNl9t04FuEMayn8HJFkeK2_0pUcbcR1Ir3EvRx_wjBA",
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sig-revocation-wrong-key",
+      "artifact": "canonical",
+      "key_id": "human_alice",
+      "body": {
+        "type": "REVOCATION",
+        "subject_did": "did:key:z6Mkjppjwd12cSzdhduNMf3reWgxgkUn7WFM3pnA5f3gFcLj",
+        "scope": "ALL",
+        "scope_ref": null,
+        "effective_at": "2026-10-18T09:00:00.000Z",
+        "reason": "Conformance fixture"
+      },
+      "signature": "jz-K8J4YmqufnG102mb2f3w-ixnCtsMIcv90uRJKi9bnNl9t04FuEMayn8HJFkeK2_0pUcbcR1Ir3EvRx_wjBA",
+      "expect": {
+        "valid": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+{
+  "kind": "security",
+  "protocol_version": "0.1.0",
+  "cases": [
+    {
+      "id": "security-sec-001",
+      "class": "PORTUS-SEC-001",
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "HTML escaping and HTTP security headers"
+    },
+    {
+      "id": "security-sec-002",
+      "class": "PORTUS-SEC-002",
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "Forged LEGACY_BRIDGE signer rejected",
+      "vector_ids": [
+        "auth-legacy-bridge-untrusted"
+      ]
+    },
+    {
+      "id": "security-sec-003",
+      "class": "PORTUS-SEC-003",
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "SSRF and unsafe peer endpoint schemes"
+    },
+    {
+      "id": "security-sec-004",
+      "class": "PORTUS-SEC-004",
+      "vector_ids": [
+        "state-prototype-keys"
+      ],
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "Prototype-pollution stripping and body cap"
+    },
+    {
+      "id": "security-sec-005",
+      "class": "PORTUS-SEC-005",
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "CRLF and angle-bracket injection"
+    },
+    {
+      "id": "security-sec-006",
+      "class": "PORTUS-SEC-006",
+      "vector_ids": [
+        "policy-deliverable-scope"
+      ],
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "Negative scope_delta_usd rejected"
+    },
+    {
+      "id": "security-sec-007",
+      "class": "PORTUS-SEC-007",
+      "vector_ids": [
+        "quorum-2of2-commits",
+        "quorum-duplicate-signer"
+      ],
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "Direct RESOLVE cannot bypass quorum/TTL"
+    },
+    {
+      "id": "security-sec-008",
+      "class": "PORTUS-SEC-008",
+      "vector_ids": [
+        "quorum-action-mismatch",
+        "quorum-payload-override"
+      ],
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "Quorum action and payload substitution rejected"
+    },
+    {
+      "id": "security-sec-009",
+      "class": "PORTUS-SEC-009",
+      "tests": [
+        "tests/unit/security-hardening.test.ts"
+      ],
+      "description": "CEL concat bound and duration overflow"
+    },
+    {
+      "id": "security-sec-010",
+      "class": "PORTUS-SEC-010",
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "Unregistered-role self-signed packets rejected"
+    },
+    {
+      "id": "security-sec-011",
+      "class": "PORTUS-SEC-011",
+      "vector_ids": [
+        "auth-human-direct-unauthorized",
+        "policy-resolve-unauthorized"
+      ],
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "HUMAN_DIRECT restricted to escalation humans"
+    },
+    {
+      "id": "security-sec-012",
+      "class": "PORTUS-SEC-012",
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "LEGACY_BRIDGE requires a trusted bridge DID",
+      "vector_ids": [
+        "auth-legacy-bridge-trusted",
+        "auth-legacy-bridge-untrusted"
+      ]
+    },
+    {
+      "id": "security-sec-013",
+      "class": "PORTUS-SEC-013",
+      "vector_ids": [
+        "sig-role-tampered"
+      ],
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "Tampered RoleContract rejected"
+    },
+    {
+      "id": "security-sec-014",
+      "class": "PORTUS-SEC-014",
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "Cross-origin HTTP/WS rejected"
+    },
+    {
+      "id": "security-sec-015",
+      "class": "PORTUS-SEC-015",
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "IPv4-mapped IPv6 metadata endpoints blocked"
+    },
+    {
+      "id": "security-sec-016",
+      "class": "PORTUS-SEC-016",
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "Inbound email cannot cross thread ownership"
+    },
+    {
+      "id": "security-sec-017",
+      "class": "PORTUS-SEC-017",
+      "vector_ids": [
+        "state-query-non-mutation"
+      ],
+      "tests": [
+        "tests/unit/security-audit-regressions.test.ts"
+      ],
+      "description": "QUERY cannot mutate state or regress status"
+    },
+    {
+      "id": "security-phase1-auth",
+      "class": "PORTUS-SEC-PHASE1-AUTH",
+      "vector_ids": [
+        "sig-resolution-envelope"
+      ],
+      "tests": [
+        "tests/integration/http-api.test.ts"
+      ],
+      "description": "Signed human action and no private keys over HTTP"
+    },
+    {
+      "id": "security-phase1-identity",
+      "class": "PORTUS-SEC-PHASE1-IDENTITY",
+      "vector_ids": [
+        "sig-revocation"
+      ],
+      "tests": [
+        "tests/integration/identity-lifecycle.test.ts"
+      ],
+      "description": "Revocation and key history"
+    },
+    {
+      "id": "security-phase2-replay",
+      "class": "PORTUS-SEC-PHASE2-REPLAY",
+      "vector_ids": [
+        "state-duplicate-packet-id"
+      ],
+      "tests": [
+        "tests/fuzz/parsers.test.ts"
+      ],
+      "description": "Duplicate packet id rejected"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/revocation.schema.json",
+  "title": "Portus Revocation v0.1.0",
+  "type": "object",
+  "required": [
+    "type",
+    "subject_did",
+    "scope",
+    "effective_at",
+    "reason",
+    "signature"
+  ],
+  "properties": {
+    "type": { "const": "REVOCATION" },
+    "subject_did": {
+      "type": "string",
+      "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$"
+    },
+    "scope": { "enum": ["ALL", "ROLE", "CAPABILITY"] },
+    "scope_ref": {
+      "type": ["string", "null"],
+      "description": "Required for ROLE (role URI) and CAPABILITY (SHA-256 hex of the token)."
+    },
+    "effective_at": { "type": "string", "minLength": 1 },
+    "reason": { "type": "string", "minLength": 1 },
+    "signature": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64url Ed25519 signature by the organization root."
+    }
+  }
+}

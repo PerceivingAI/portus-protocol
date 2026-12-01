@@ -1,0 +1,18 @@
+[package]
+name = "portus-policy"
+description = "Deterministic 7-rule Portus policy gatekeeper and simulator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+portus-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

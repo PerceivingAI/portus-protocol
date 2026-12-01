@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portus.dev/spec/schemas/event-envelope.schema.json",
+  "title": "Portus WebSocket EventEnvelope v0.1.0",
+  "type": "object",
+  "required": [
+    "event",
+    "event_version",
+    "timestamp",
+    "data"
+  ],
+  "properties": {
+    "event": {
+      "enum": [
+        "packet:propose",
+        "packet:committed",
+        "packet:escalated",
+        "packet:rejected",
+        "state:resolved",
+        "state:quorum_progress",
+        "role:updated",
+        "bridge:inbound_ingested",
+        "bridge:outbound_email_sent",
+        "bridge:outbound_a2a_upgraded",
+        "bridge:outbound_failed"
+      ]
+    },
+    "event_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data": {
+      "type": "object"
+    }
+  }
+}
