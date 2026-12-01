@@ -1123,3 +1123,160 @@ async fn p0_hydrated_deck_and_admin_http_routes_end_to_end() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].get("result").and_then(Value::as_str), Some("ALLOWED"));
 }
+
+#[tokio::test]
+async fn outbound_webhook_dispatcher_delivers_ed25519_signed_escalation_payload() {
+    let (root, agent, daemon, _cfg) = setup_node(
+        "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "org://wh-test",
+        true,
+        100,
+    );
+
+    // Local mock webhook receiver capturing headers + raw body
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(String, String, String, String)>(4);
+    let receiver_app = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(
+            move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let tx = tx.clone();
+                async move {
+                    let node_did = headers
+                        .get("x-portus-node-did")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let sig = headers
+                        .get("x-portus-signature")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let evt = headers
+                        .get("x-portus-event")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let raw_body = String::from_utf8_lossy(&body).into_owned();
+                    let _ = tx.send((node_did, sig, evt, raw_body)).await;
+                    StatusCode::OK
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let receiver_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, receiver_app).await;
+    });
+
+    let wh = portus_protocol_daemon::WebhookConfig {
+        url: format!("http://{addr}/hook"),
+        events: vec!["packet:escalated".to_owned()],
+        urgencies: vec!["CRITICAL_INTERRUPT".to_owned()],
+        secret_env: None,
+        allow_private_endpoints: true,
+        timeout_seconds: 5,
+        max_attempts: 2,
+    };
+    let dispatcher = portus_protocol_transport::spawn_webhook_dispatcher(
+        &daemon,
+        root.did.clone(),
+        root.signing_key(),
+        vec![wh],
+    )
+    .expect("dispatcher should spawn when webhooks are configured");
+
+    // Escalate a packet over spend limit (2000 >= 2 * 500 -> CRITICAL_INTERRUPT)
+    let now_epoch = Utc::now().timestamp();
+    let cap_tok = issue_capability_token(
+        &CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: "role://wh-test/public-ap".to_owned(),
+            att: vec![CapabilityAttenuation {
+                with: "state://wh-test/invoices/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 60),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    let esc_pkt = sign_intent_packet(
+        &IntentPacket {
+            packet_id: "pkt_wh_1".to_owned(),
+            protocol_version: "0.1.0".to_owned(),
+            timestamp: Utc::now().to_rfc3339(),
+            sender: PacketSender {
+                actor_did: agent.did.clone(),
+                on_behalf_of_role: "role://wh-test/public-ap".to_owned(),
+                capability_token: cap_tok,
+            },
+            target: PacketTarget {
+                role_uri: Some("role://wh-test/public-ap".to_owned()),
+                actor_did: None,
+            },
+            state_context: StateContext {
+                state_uri: "state://wh-test/invoices/inv_wh_1".to_owned(),
+                parent_packet_id: None,
+                state_version: 1,
+                hop_count: 1,
+            },
+            intent: IntentVerb::Commit,
+            resolves_to_intent: None,
+            payload: PacketPayload {
+                schema_uri: SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+                patch_op: PatchOperation::Replace,
+                data: json!({
+                    "currency": "USD",
+                    "amount_usd_equivalent": 2000,
+                    "vendor_or_counterparty": "AlertVendor",
+                    "line_items": [{ "description": "Server", "amount": 2000 }],
+                    "due_date": "2026-12-31T00:00:00Z"
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            },
+            gatekeeper: GatekeeperMetadata {
+                within_role_policy: true,
+                breach_reasons: None,
+                trust_proof: None,
+            },
+            a2h_presentation: None,
+            signature: String::new(),
+        },
+        &agent.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .process_packet(&esc_pkt, &portus_protocol_daemon::PacketProcessingOptions::default())
+        .unwrap();
+
+    let (node_did, sig, evt_hdr, raw_body) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("webhook receiver timed out")
+            .expect("webhook channel closed");
+    dispatcher.abort();
+    receiver_handle.abort();
+
+    assert_eq!(node_did, root.did);
+    assert_eq!(evt_hdr, "packet:escalated");
+    let body_val: Value = serde_json::from_str(&raw_body).unwrap();
+    assert_eq!(body_val.get("event_version").and_then(Value::as_u64), Some(1));
+    assert_eq!(
+        body_val.pointer("/data/urgency").and_then(Value::as_str),
+        Some("CRITICAL_INTERRUPT")
+    );
+    assert!(portus_protocol_core::signer::verify_canonical_payload(
+        &body_val,
+        &sig,
+        &root.public_key_hex,
+    ));
+}

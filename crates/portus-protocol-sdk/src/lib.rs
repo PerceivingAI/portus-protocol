@@ -1,12 +1,15 @@
-//! Native Rust SDK (`PortusClient`, `AgentClient`, `AgentInbox`, `PortusRelayClient`).
+//! Native Rust SDK (`PortusClient`, `AgentClient`, `HumanClient`, `AgentInbox`, `PortusRelayClient`).
 
 pub mod agent;
 pub mod client;
+pub mod human;
 pub mod relay;
 
 pub use agent::{AgentClient, AgentEventStream, AgentInbox};
 pub use client::{PortusClient, SdkError};
+pub use human::HumanClient;
 pub use portus_protocol_core::PROTOCOL_VERSION;
+pub use portus_protocol_core::contracts::{DeckQuorumStatus, DeckTtlStatus, HydratedDeckCard};
 pub use relay::PortusRelayClient;
 
 #[cfg(test)]

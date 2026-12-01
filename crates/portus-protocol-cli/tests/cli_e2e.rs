@@ -452,5 +452,272 @@ fn cli_phase5_peer_schema_db_capability_and_policy_commands() {
             .is_some_and(|s| s.len() == 86)
     );
 
+    // 9. `portus-protocol key list` & `portus-protocol key add` (never exposes private_key_hex)
+    let key_list = Command::new(portus_bin())
+        .env("PORTUS_KEYRING_PASSPHRASE", "test-passphrase-123")
+        .args(["key", "list", "--keyring"])
+        .arg(&keyring_path)
+        .output()
+        .unwrap();
+    assert_eq!(key_list.status.code(), Some(0));
+    let key_list_text = String::from_utf8_lossy(&key_list.stdout);
+    assert!(!key_list_text.contains("private_key_hex"));
+    let key_list_json: Value = serde_json::from_slice(&key_list.stdout).unwrap();
+    let initial_count = key_list_json
+        .get("keys")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    assert!(initial_count >= 2);
+
+    let key_add = Command::new(portus_bin())
+        .env("PORTUS_KEYRING_PASSPHRASE", "test-passphrase-123")
+        .args([
+            "key",
+            "add",
+            "--keyring",
+        ])
+        .arg(&keyring_path)
+        .args(["--key-id", "backup_human", "--kind", "HUMAN"])
+        .output()
+        .unwrap();
+    assert_eq!(key_add.status.code(), Some(0));
+    let key_add_text = String::from_utf8_lossy(&key_add.stdout);
+    assert!(!key_add_text.contains("private_key_hex"));
+
+    // Duplicate --key-id MUST fail with exit code 2 (validation error)
+    let dup_add = Command::new(portus_bin())
+        .env("PORTUS_KEYRING_PASSPHRASE", "test-passphrase-123")
+        .args(["key", "add", "--keyring"])
+        .arg(&keyring_path)
+        .args(["--key-id", "backup_human", "--kind", "HUMAN"])
+        .output()
+        .unwrap();
+    assert_eq!(dup_add.status.code(), Some(2));
+
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
+    let db = portus_protocol_storage::DatabaseManager::open_in_memory().unwrap();
+    let root = portus_protocol_core::did::generate_keypair();
+    let human = portus_protocol_core::did::generate_keypair();
+    let agent = portus_protocol_core::did::generate_keypair();
+    let now_iso = chrono::Utc::now().to_rfc3339();
+
+    let daemon = portus_protocol_daemon::StateDaemon::new(
+        db,
+        portus_protocol_daemon::StateDaemonOptions {
+            enforce_signatures: true,
+            org_root_public_key: Some(root.public_key_hex.clone()),
+            org_root_private_key: Some(root.signing_key()),
+            ..portus_protocol_daemon::StateDaemonOptions::default()
+        },
+    );
+    for (kp, t, name) in [
+        (&human, portus_protocol_core::contracts::ActorType::Human, "Owner"),
+        (&agent, portus_protocol_core::contracts::ActorType::Agent, "AP Agent"),
+    ] {
+        daemon
+            .actors
+            .upsert_actor(&portus_protocol_core::contracts::ActorNode {
+                did: kp.did.clone(),
+                actor_type: t,
+                display_name: name.to_owned(),
+                public_key_ed25519: kp.public_key_hex.clone(),
+                routing_endpoint: format!("local://{name}"),
+                is_local: true,
+                active: true,
+                created_at: now_iso.clone(),
+            })
+            .unwrap();
+    }
+
+    let role = portus_protocol_core::signer::sign_role_contract(
+        &portus_protocol_core::contracts::RoleContract {
+            role_uri: "role://hc-org/ap".to_owned(),
+            org_namespace: "org://hc-org".to_owned(),
+            primary_agent_did: agent.did.clone(),
+            escalation_human_dids: vec![human.did.clone()],
+            quorum_required: 1,
+            policy: portus_protocol_core::contracts::RolePolicy {
+                allowed_namespaces: vec!["state://hc-org/invoices/*".to_owned()],
+                allowed_intents: vec![
+                    portus_protocol_core::contracts::IntentVerb::Propose,
+                    portus_protocol_core::contracts::IntentVerb::Commit,
+                ],
+                max_autonomous_spend_usd: Some(500.0),
+                max_schedule_shift_minutes: None,
+                max_autonomous_hops: Some(6),
+                require_human_on_external_commit: false,
+                custom_cel_expression: None,
+                escalation_ttl: Some("2h".to_owned()),
+                escalation_ttl_seconds: Some(7200),
+                intermediary_agent_did: None,
+                advertise: Some(false),
+            },
+            updated_at: now_iso.clone(),
+            org_root_signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    daemon.roles.upsert_role(&role).unwrap();
+
+    let cfg = portus_protocol_transport::PortusServerConfig {
+        org_namespace: "org://hc-org".to_owned(),
+        node_did: root.did.clone(),
+        root_public_key_hex: root.public_key_hex.clone(),
+        root_signing_key: root.signing_key(),
+        allow_local_admin_unlock: false,
+        max_body_bytes: portus_protocol_transport::DEFAULT_MAX_BODY_BYTES,
+        ip_rate_limit_per_minute: 300,
+        peer_rate_limit_per_minute: 300,
+        max_concurrent_requests: 64,
+    };
+    let app = portus_protocol_transport::build_node_router(daemon.clone(), cfg);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
+    });
+
+    let now_epoch = chrono::Utc::now().timestamp();
+    let cap_tok = portus_protocol_core::capability::issue_capability_token(
+        &portus_protocol_core::contracts::CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: role.role_uri.clone(),
+            att: vec![portus_protocol_core::contracts::CapabilityAttenuation {
+                with: "state://hc-org/invoices/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 60),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+
+    let client =
+        portus_protocol_sdk::PortusClient::new(&format!("http://{addr}"), Some(cap_tok.clone()))
+            .unwrap();
+    let human_client = portus_protocol_sdk::HumanClient::new(
+        client,
+        human.did.clone(),
+        human.signing_key(),
+    );
+
+    // Connect filtered WebSocket stream BEFORE escalating
+    let mut stream = human_client
+        .subscribe_stream(
+            Some(&["packet:escalated"]),
+            Some("role://hc-org/ap"),
+            Some("CRITICAL_INTERRUPT"),
+        )
+        .await
+        .unwrap();
+
+    // Escalate a packet via daemon
+    let state_uri = "state://hc-org/invoices/inv_hc_1";
+    let esc_pkt = portus_protocol_core::signer::sign_intent_packet(
+        &portus_protocol_core::contracts::IntentPacket {
+            packet_id: "pkt_hc_1".to_owned(),
+            protocol_version: "0.1.0".to_owned(),
+            timestamp: now_iso,
+            sender: portus_protocol_core::contracts::PacketSender {
+                actor_did: agent.did.clone(),
+                on_behalf_of_role: role.role_uri.clone(),
+                capability_token: cap_tok,
+            },
+            target: portus_protocol_core::contracts::PacketTarget {
+                role_uri: Some(role.role_uri.clone()),
+                actor_did: None,
+            },
+            state_context: portus_protocol_core::contracts::StateContext {
+                state_uri: state_uri.to_owned(),
+                parent_packet_id: None,
+                state_version: 1,
+                hop_count: 1,
+            },
+            intent: portus_protocol_core::contracts::IntentVerb::Commit,
+            resolves_to_intent: None,
+            payload: portus_protocol_core::contracts::PacketPayload {
+                schema_uri: portus_protocol_core::contracts::SCHEMA_FINANCIAL_COMMITMENT.to_owned(),
+                patch_op: portus_protocol_core::contracts::PatchOperation::Replace,
+                data: serde_json::json!({
+                    "currency": "USD",
+                    "amount_usd_equivalent": 1800,
+                    "vendor_or_counterparty": "StreamVendor",
+                    "line_items": [{ "description": "Cluster", "amount": 1800 }],
+                    "due_date": "2026-12-31T00:00:00Z"
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            },
+            gatekeeper: portus_protocol_core::contracts::GatekeeperMetadata {
+                within_role_policy: true,
+                breach_reasons: None,
+                trust_proof: None,
+            },
+            a2h_presentation: None,
+            signature: String::new(),
+        },
+        &agent.signing_key(),
+    )
+    .unwrap();
+    daemon
+        .process_packet(&esc_pkt, &portus_protocol_daemon::PacketProcessingOptions::default())
+        .unwrap();
+
+    // Receive enriched dual-shape WS event
+    let ws_evt = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next_event())
+        .await
+        .expect("WS stream timed out")
+        .expect("WS stream closed")
+        .unwrap();
+    assert_eq!(ws_evt.get("event").and_then(Value::as_str), Some("packet:escalated"));
+    assert_eq!(ws_evt.get("event_version").and_then(Value::as_u64), Some(1));
+    assert_eq!(ws_evt.get("state_uri").and_then(Value::as_str), Some(state_uri));
+    assert_eq!(
+        ws_evt.pointer("/data/urgency").and_then(Value::as_str),
+        Some("CRITICAL_INTERRUPT")
+    );
+
+    // Typed HumanClient::list_deck + get_card + resolve_card
+    let cards = human_client
+        .list_deck(Some("role://hc-org/ap"), Some("CRITICAL_INTERRUPT"))
+        .await
+        .unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].state.state_uri, state_uri);
+    let card = human_client.get_card(state_uri).await.unwrap();
+    assert_eq!(card.quorum.required, 1);
+
+    let resolved = human_client
+        .resolve_card(
+            state_uri,
+            "APPROVE_ONCE",
+            Some(portus_protocol_core::contracts::ResolvesToIntent::Commit),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved.get("resolved").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        resolved.pointer("/state/status").and_then(Value::as_str),
+        Some("COMMITTED")
+    );
+
+    server_handle.abort();
 }

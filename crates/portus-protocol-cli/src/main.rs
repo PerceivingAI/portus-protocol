@@ -19,14 +19,14 @@ use portus_protocol_core::did::{
     did_to_public_key, generate_keypair, keypair_from_seed_hex, parse_signing_key_hex,
 };
 use portus_protocol_daemon::{
-    DEFAULT_TTL_SWEEP_INTERVAL_SECONDS, StateDaemon, StateDaemonOptions, bootstrap_node,
-    load_node_config,
+    DEFAULT_TTL_SWEEP_INTERVAL_SECONDS, StateDaemon, StateDaemonOptions, WebhookConfig,
+    bootstrap_node, load_node_config,
 };
 use portus_protocol_sdk::{PortusClient, SdkError};
-use portus_protocol_storage::{DatabaseManager, FileKeyring};
+use portus_protocol_storage::{DatabaseManager, FileKeyring, KeyKind, KeyRecord};
 use portus_protocol_transport::{
     DEFAULT_MAX_BODY_BYTES, PortusRelayConfig, PortusServerConfig, build_node_router,
-    build_relay_router,
+    build_relay_router, spawn_webhook_dispatcher,
 };
 use serde_json::{Value, json};
 
@@ -184,6 +184,26 @@ enum KeyAction {
     Inspect {
         #[arg(long)]
         did: String,
+    },
+    /// List public key metadata in an encrypted `FileKeyring` (never prints private keys).
+    List {
+        #[arg(long, default_value = "portus.keyring.json")]
+        keyring: PathBuf,
+        #[arg(long)]
+        passphrase: Option<String>,
+    },
+    /// Generate or import a key directly into an encrypted `FileKeyring` (never prints private keys).
+    Add {
+        #[arg(long, default_value = "portus.keyring.json")]
+        keyring: PathBuf,
+        #[arg(long)]
+        key_id: String,
+        #[arg(long, default_value = "HUMAN")]
+        kind: String,
+        #[arg(long)]
+        seed_hex: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
     },
 }
 
@@ -586,6 +606,11 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             let sweep_secs = ttl_sweep_seconds
                 .or(configured_sweep)
                 .unwrap_or(DEFAULT_TTL_SWEEP_INTERVAL_SECONDS);
+            let webhooks: Vec<WebhookConfig> = id_repo
+                .get_meta("notification_webhooks_json")
+                .map_err(|e| CliFailure::runtime(e.to_string()))?
+                .and_then(|raw| serde_json::from_str::<Vec<WebhookConfig>>(&raw).ok())
+                .unwrap_or_default();
 
             let daemon = StateDaemon::new(
                 db_mgr,
@@ -601,6 +626,12 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             } else {
                 None
             };
+            let _webhook_dispatcher = spawn_webhook_dispatcher(
+                &daemon,
+                root.did.clone(),
+                root_sk.clone(),
+                webhooks,
+            );
             let cfg = PortusServerConfig {
                 org_namespace: org_ns,
                 node_did: root.did.clone(),
@@ -674,6 +705,96 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                     "ok": true,
                     "did": did,
                     "public_key_hex": hex::encode(pk),
+                }))
+            }
+            KeyAction::List {
+                keyring,
+                passphrase,
+            } => {
+                let pass = resolve_passphrase(passphrase)?;
+                let kr = FileKeyring::load(&keyring, pass.as_str())
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                let keys: Vec<Value> = kr
+                    .list_keys()
+                    .iter()
+                    .map(|k| {
+                        json!({
+                            "key_id": k.key_id,
+                            "kind": k.kind,
+                            "did": k.did,
+                            "public_key_hex": k.public_key_hex,
+                            "created_at": k.created_at,
+                            "rotated_from": k.rotated_from,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "ok": true,
+                    "keyring": keyring.display().to_string(),
+                    "keys": keys,
+                }))
+            }
+            KeyAction::Add {
+                keyring,
+                key_id,
+                kind,
+                seed_hex,
+                passphrase,
+            } => {
+                if key_id.trim().is_empty() {
+                    return Err(CliFailure::validation("--key-id must not be empty."));
+                }
+                let parsed_kind = match kind.to_ascii_uppercase().as_str() {
+                    "HUMAN" => KeyKind::Human,
+                    "AGENT" => KeyKind::Agent,
+                    "BRIDGE" => KeyKind::Bridge,
+                    "ROOT" => KeyKind::Root,
+                    other => {
+                        return Err(CliFailure::validation(format!(
+                            "Invalid --kind '{other}'. Expected HUMAN, AGENT, BRIDGE, or ROOT."
+                        )));
+                    }
+                };
+                let kp = match seed_hex {
+                    Some(hex_seed) => keypair_from_seed_hex(&hex_seed)
+                        .map_err(|e| CliFailure::validation(e.to_string()))?,
+                    None => generate_keypair(),
+                };
+                let pass = resolve_passphrase(passphrase)?;
+                let rec = KeyRecord {
+                    key_id: key_id.clone(),
+                    kind: parsed_kind,
+                    did: kp.did.clone(),
+                    public_key_hex: kp.public_key_hex.clone(),
+                    private_key_hex: kp.private_key_hex(),
+                    created_at: Utc::now().to_rfc3339(),
+                    rotated_from: None,
+                };
+                if keyring.exists() {
+                    let mut kr = FileKeyring::load(&keyring, pass.as_str())
+                        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                    if kr.get_key(&key_id).is_some() {
+                        return Err(CliFailure::validation(format!(
+                            "Key ID '{key_id}' already exists in '{}'.",
+                            keyring.display()
+                        )));
+                    }
+                    kr.add_key(rec.clone())
+                        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                } else {
+                    FileKeyring::create(&keyring, pass.as_str(), vec![rec.clone()])
+                        .map_err(|e| CliFailure::runtime(e.to_string()))?;
+                }
+                Ok(json!({
+                    "ok": true,
+                    "keyring": keyring.display().to_string(),
+                    "key": {
+                        "key_id": rec.key_id,
+                        "kind": rec.kind,
+                        "did": rec.did,
+                        "public_key_hex": rec.public_key_hex,
+                        "created_at": rec.created_at,
+                    }
                 }))
             }
         },

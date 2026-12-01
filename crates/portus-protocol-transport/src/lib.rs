@@ -5,6 +5,7 @@ pub mod peer_client;
 pub mod relay;
 pub mod security;
 pub mod server;
+pub mod webhooks;
 
 pub use mirror::{
     LedgerPage, import_committed_mirror_page, import_proposal_page, replay_ledger_packets,
@@ -19,6 +20,9 @@ pub use security::{
     quota_error_response, validate_outbound_url,
 };
 pub use server::{PortusServerConfig, build_node_router, build_signed_node_identity};
+pub use webhooks::{
+    SerializedDaemonEvent, hmac_sha256_hex, serialize_daemon_event, spawn_webhook_dispatcher,
+};
 
 #[cfg(test)]
 mod tests {

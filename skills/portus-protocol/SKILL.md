@@ -40,9 +40,11 @@ portus-protocol start --db portus.db --keyring portus.keyring.json --host 127.0.
 
 ### 3. Keys & UCAN Capability Delegation
 ```bash
-# Generate or inspect Ed25519 did:key identities
+# Generate, inspect, or manage encrypted FileKeyring keys (never prints private keys)
 portus-protocol key generate
 portus-protocol key inspect --did <DID>
+portus-protocol key list --keyring portus.keyring.json
+portus-protocol key add --keyring portus.keyring.json --key-id backup_human --kind HUMAN
 
 # Issue a root-signed capability token
 portus-protocol capability issue \

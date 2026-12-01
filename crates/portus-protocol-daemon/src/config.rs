@@ -53,6 +53,8 @@ pub struct PortusNodeConfig {
     pub roles: Vec<RoleConfig>,
     #[serde(default)]
     pub federation: Option<FederationSection>,
+    #[serde(default)]
+    pub notifications: NotificationsSection,
 }
 
 impl PortusNodeConfig {
@@ -210,6 +212,51 @@ pub struct FederationSection {
     pub peer_rate_limit_per_minute: Option<u32>,
     #[serde(default)]
     pub peers: Vec<PeerPinConfig>,
+}
+
+/// Outbound notification webhook configuration (`notifications.webhooks`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookConfig {
+    /// Target HTTPS (or opt-in HTTP) webhook URL validated by `PORTUS-SEC-003`.
+    pub url: String,
+    /// Optional event filter list (e.g. `["packet:escalated", "state:quorum_progress", "packet:rejected"]`).
+    /// Empty defaults to `["packet:escalated", "state:quorum_progress", "packet:rejected"]`.
+    #[serde(default)]
+    pub events: Vec<String>,
+    /// Optional urgency filter list (e.g. `["CRITICAL_INTERRUPT", "NEXT_BREAK"]`).
+    /// Empty matches all urgencies.
+    #[serde(default)]
+    pub urgencies: Vec<String>,
+    /// Optional environment variable name holding an HMAC-SHA256 shared secret
+    /// (`X-Portus-Signature-256`). Raw secrets are never stored in YAML or SQLite.
+    #[serde(default)]
+    pub secret_env: Option<String>,
+    /// Allow loopback/LAN webhook targets (default `false`; metadata/link-local always blocked).
+    #[serde(default)]
+    pub allow_private_endpoints: bool,
+    /// HTTP timeout in seconds per attempt (default `5`, clamped `1..=30`).
+    #[serde(default = "default_webhook_timeout_seconds")]
+    pub timeout_seconds: u64,
+    /// Maximum delivery attempts including the initial try (default `3`, clamped `1..=5`).
+    #[serde(default = "default_webhook_max_attempts")]
+    pub max_attempts: u32,
+}
+
+const fn default_webhook_timeout_seconds() -> u64 {
+    5
+}
+
+const fn default_webhook_max_attempts() -> u32 {
+    3
+}
+
+/// Opt-in outbound notification configuration (`notifications:` in YAML; empty/disabled by default).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsSection {
+    #[serde(default)]
+    pub webhooks: Vec<WebhookConfig>,
 }
 
 fn interpolate_env_vars(raw: &str) -> Result<String, DaemonError> {
@@ -371,6 +418,17 @@ pub fn bootstrap_node(
         .ttl_sweep_interval_seconds
         .unwrap_or(DEFAULT_TTL_SWEEP_INTERVAL_SECONDS);
     identity_repo.set_meta("ttl_sweep_interval_seconds", &ttl_sweep_secs.to_string())?;
+    for wh in &config.notifications.webhooks {
+        if !portus_protocol_core::validation::is_valid_peer_endpoint_url(&wh.url) {
+            return Err(DaemonError::Validation(format!(
+                "Disallowed notification webhook URL '{}' (PORTUS-SEC-003).",
+                wh.url
+            )));
+        }
+    }
+    let webhooks_json = serde_json::to_string(&config.notifications.webhooks)
+        .map_err(|e| DaemonError::Validation(e.to_string()))?;
+    identity_repo.set_meta("notification_webhooks_json", &webhooks_json)?;
     identity_repo.record_key_history(&KeyHistoryRecord {
         key_id: "root".to_owned(),
         did: root_rec.did.clone(),

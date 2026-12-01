@@ -1205,10 +1205,60 @@ async fn handle_attention_metrics(
     }))
 }
 
+#[derive(Deserialize)]
+struct WsStreamQuery {
+    #[serde(default)]
+    events: Option<String>,
+    #[serde(default)]
+    role_uri: Option<String>,
+    #[serde(default)]
+    human_did: Option<String>,
+    #[serde(default)]
+    urgency: Option<String>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct WsStreamFilter {
+    events: Vec<String>,
+    role_uri: Option<String>,
+    human_did: Option<String>,
+    urgency: Option<A2HUrgency>,
+}
+
+impl WsStreamFilter {
+    fn matches(&self, evt: &crate::webhooks::SerializedDaemonEvent) -> bool {
+        if !self.events.is_empty()
+            && !self
+                .events
+                .iter()
+                .any(|e| e == "*" || e.eq_ignore_ascii_case(evt.event_name))
+        {
+            return false;
+        }
+        if let Some(ref role) = self.role_uri
+            && evt.role_uri.as_deref() != Some(role.as_str())
+        {
+            return false;
+        }
+        if let Some(ref human) = self.human_did
+            && !evt.escalation_human_dids.iter().any(|d| d == human)
+        {
+            return false;
+        }
+        if let Some(urg) = self.urgency
+            && evt.urgency != Some(urg)
+        {
+            return false;
+        }
+        true
+    }
+}
+
 async fn handle_ws_stream(
     State(st): State<ServerState>,
     extensions: Extensions,
     headers: HeaderMap,
+    Query(q): Query<WsStreamQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
     if let Err(resp) = check_csrf_origin(&headers) {
@@ -1222,70 +1272,57 @@ async fn handle_ws_stream(
     ) {
         return resp;
     }
+    let urgency = match q.urgency.as_deref() {
+        None => None,
+        Some(raw) => {
+            let Some(parsed) = parse_urgency_filter(raw) else {
+                return error_response(
+                    PortusErrorCode::Validation,
+                    format!(
+                        "Invalid urgency filter '{raw}'. Expected CRITICAL_INTERRUPT, NEXT_BREAK, or AMBIENT_DIGEST."
+                    ),
+                );
+            };
+            Some(parsed)
+        }
+    };
+    let events: Vec<String> = q
+        .events
+        .as_deref()
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let filter = WsStreamFilter {
+        events,
+        role_uri: q.role_uri,
+        human_did: q.human_did,
+        urgency,
+    };
     let rx = st.daemon.events.subscribe();
-    ws.on_upgrade(move |socket| pump_events_to_ws(socket, rx))
+    ws.on_upgrade(move |socket| pump_events_to_ws(socket, rx, filter))
 }
 
 async fn pump_events_to_ws(
     mut socket: WebSocket,
     mut rx: tokio::sync::broadcast::Receiver<DaemonEvent>,
+    filter: WsStreamFilter,
 ) {
     loop {
         tokio::select! {
             recv = rx.recv() => {
                 match recv {
                     Ok(evt) => {
-                        let payload = match evt {
-                            DaemonEvent::PacketPropose { state_object, packet, .. } => json!({
-                                "event": "packet:propose",
-                                "state_uri": state_object.state_uri,
-                                "packet_id": packet.packet_id,
-                                "status": state_object.status,
-                            }),
-                            DaemonEvent::PacketCommitted { state_object, packet, .. } => json!({
-                                "event": "packet:committed",
-                                "state_uri": state_object.state_uri,
-                                "packet_id": packet.packet_id,
-                                "status": state_object.status,
-                            }),
-                            DaemonEvent::PacketEscalated { state_object, packet, .. } => json!({
-                                "event": "packet:escalated",
-                                "state_uri": state_object.state_uri,
-                                "packet_id": packet.packet_id,
-                                "status": state_object.status,
-                            }),
-                            DaemonEvent::PacketRejected { state_object, packet, .. } => json!({
-                                "event": "packet:rejected",
-                                "state_uri": state_object.state_uri,
-                                "packet_id": packet.packet_id,
-                                "status": state_object.status,
-                            }),
-                            DaemonEvent::StateResolved { state_object, packet, .. } => json!({
-                                "event": "state:resolved",
-                                "state_uri": state_object.state_uri,
-                                "packet_id": packet.packet_id,
-                                "status": state_object.status,
-                            }),
-                            DaemonEvent::QuorumProgress {
-                                state_uri,
-                                role_uri,
-                                quorum_required,
-                                approvals_collected,
-                                ..
-                            } => json!({
-                                "event": "state:quorum_progress",
-                                "state_uri": state_uri,
-                                "role_uri": role_uri,
-                                "quorum_required": quorum_required,
-                                "approvals_collected": approvals_collected,
-                            }),
-                            DaemonEvent::RoleUpdated { role } => json!({
-                                "event": "role:updated",
-                                "role_uri": role.role_uri,
-                            }),
-                        };
+                        let serialized = crate::webhooks::serialize_daemon_event(&evt);
+                        if !filter.matches(&serialized) {
+                            continue;
+                        }
                         if socket
-                            .send(Message::Text(payload.to_string().into()))
+                            .send(Message::Text(serialized.payload.to_string().into()))
                             .await
                             .is_err()
                         {

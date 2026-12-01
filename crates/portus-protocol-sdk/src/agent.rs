@@ -444,8 +444,23 @@ impl AgentInbox {
     /// # Errors
     /// Returns `SdkError` if URL conversion, header construction, or WebSocket handshake fails.
     pub async fn subscribe_stream(&self) -> Result<AgentEventStream, SdkError> {
+        self.subscribe_stream_filtered(None, None, None, None).await
+    }
+
+    /// Connects to `GET /v1/stream` with optional `events`, `role_uri`, `human_did`, and `urgency`
+    /// query filters.
+    ///
+    /// # Errors
+    /// Returns `SdkError` if URL conversion, header construction, or WebSocket handshake fails.
+    pub async fn subscribe_stream_filtered(
+        &self,
+        events: Option<&[&str]>,
+        role_uri: Option<&str>,
+        human_did: Option<&str>,
+        urgency: Option<&str>,
+    ) -> Result<AgentEventStream, SdkError> {
         let base = self.client.base_url();
-        let ws_url = if let Some(rest) = base.strip_prefix("https://") {
+        let ws_base = if let Some(rest) = base.strip_prefix("https://") {
             format!("wss://{rest}/v1/stream")
         } else if let Some(rest) = base.strip_prefix("http://") {
             format!("ws://{rest}/v1/stream")
@@ -454,6 +469,27 @@ impl AgentInbox {
                 "Cannot convert base URL '{base}' to WebSocket URL."
             )));
         };
+
+        let mut parsed =
+            reqwest::Url::parse(&ws_base).map_err(|e| SdkError::InvalidUrl(e.to_string()))?;
+        {
+            let mut pairs = parsed.query_pairs_mut();
+            if let Some(evts) = events
+                && !evts.is_empty()
+            {
+                pairs.append_pair("events", &evts.join(","));
+            }
+            if let Some(r) = role_uri {
+                pairs.append_pair("role_uri", r);
+            }
+            if let Some(h) = human_did {
+                pairs.append_pair("human_did", h);
+            }
+            if let Some(u) = urgency {
+                pairs.append_pair("urgency", u);
+            }
+        }
+        let ws_url = parsed.to_string();
 
         let mut req = ws_url
             .into_client_request()

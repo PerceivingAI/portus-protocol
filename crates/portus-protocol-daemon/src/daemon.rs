@@ -10,11 +10,12 @@ use portus_protocol_core::capability::{
     CapabilityVerificationOptions, CapabilityVerificationResult, verify_capability_token_chain,
     verify_capability_token_detailed,
 };
+pub use portus_protocol_core::contracts::{DeckQuorumStatus, DeckTtlStatus, HydratedDeckCard};
 use portus_protocol_core::contracts::{
-    A2HPresentationSpec, A2HUrgency, ActorNode, ActorType, AdminAction, AdminActionKind,
-    GatekeeperMetadata, IntentPacket, IntentVerb, PacketPayload, PacketSender, PacketTarget,
-    PatchOperation, PeerTrustStatus, ResolutionEnvelope, ResolvesToIntent, RoleContract,
-    StateContext, TrustProof, TrustProofType,
+    A2HUrgency, ActorNode, ActorType, AdminAction, AdminActionKind, GatekeeperMetadata,
+    IntentPacket, IntentVerb, PacketPayload, PacketSender, PacketTarget, PatchOperation,
+    PeerTrustStatus, ResolutionEnvelope, ResolvesToIntent, RoleContract, StateContext, TrustProof,
+    TrustProofType,
 };
 use portus_protocol_core::did::{did_to_public_key, key_matches_did, public_key_hex_to_did};
 use portus_protocol_core::signer::{
@@ -35,7 +36,6 @@ use portus_protocol_storage::{
     QuorumApprovalRecord, RoleRepository, StateLedgerRepository, StateObjectRecord,
     StateObjectStatus,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -147,42 +147,6 @@ pub struct BearerCapabilityAuthResult {
     pub actor_did: Option<String>,
     pub role_uri: Option<String>,
     pub reason: Option<String>,
-}
-
-/// Quorum progress metadata for an escalated Attention Deck card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeckQuorumStatus {
-    pub required: u32,
-    pub collected: usize,
-    pub approved_by_dids: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub locked_action_id: Option<String>,
-}
-
-/// Escalation TTL status metadata for an Attention Deck card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeckTtlStatus {
-    pub escalated_at: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remaining_seconds: Option<i64>,
-}
-
-/// Additive hydrated Attention Deck card combining `StateObjectRecord` with A2H presentation,
-/// policy breach reasons, governing escalation humans, quorum progress, and TTL status.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HydratedDeckCard {
-    #[serde(flatten)]
-    pub state: StateObjectRecord,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub a2h_presentation: Option<A2HPresentationSpec>,
-    pub breach_reasons: Vec<String>,
-    pub escalation_human_dids: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub intermediary_agent_did: Option<String>,
-    pub quorum: DeckQuorumStatus,
-    pub ttl: DeckTtlStatus,
 }
 
 /// Query filters for `GET /v1/deck` and `StateDaemon::list_hydrated_deck`.

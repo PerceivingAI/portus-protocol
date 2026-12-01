@@ -2,6 +2,7 @@
 //! and verified cross-org mirrored states/ledgers.
 
 use portus_protocol_core::canonical::canonicalize_json;
+pub use portus_protocol_core::contracts::{StateObjectRecord, StateObjectStatus};
 use portus_protocol_core::contracts::{
     A2HPresentationSpec, GatekeeperMetadata, IntentPacket, IntentVerb, PacketPayload,
     PatchOperation, ResolvesToIntent,
@@ -13,53 +14,6 @@ use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::db::{DatabaseManager, StorageError};
-
-/// Lifecycle status of a `state_objects` or `mirrored_states` row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum StateObjectStatus {
-    Negotiating,
-    Escalated,
-    Committed,
-    Rejected,
-}
-
-impl StateObjectStatus {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Negotiating => "NEGOTIATING",
-            Self::Escalated => "ESCALATED",
-            Self::Committed => "COMMITTED",
-            Self::Rejected => "REJECTED",
-        }
-    }
-
-    #[must_use]
-    pub fn from_wire(s: &str) -> Option<Self> {
-        match s {
-            "NEGOTIATING" => Some(Self::Negotiating),
-            "ESCALATED" => Some(Self::Escalated),
-            "COMMITTED" => Some(Self::Committed),
-            "REJECTED" => Some(Self::Rejected),
-            _ => None,
-        }
-    }
-}
-
-/// Materialized state object row.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StateObjectRecord {
-    pub state_uri: String,
-    pub org_namespace: String,
-    pub schema_uri: String,
-    pub owner_role_uri: String,
-    pub current_version: u64,
-    pub status: StateObjectStatus,
-    pub materialized_state: Map<String, Value>,
-    pub last_packet_id: String,
-    pub updated_at: String,
-}
 
 /// Read-only mirrored state record owned by a remote peer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

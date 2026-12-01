@@ -114,7 +114,7 @@ All `portus-protocol` commands emit machine-readable JSON on stdout and use dete
 | `portus-protocol init` | Bootstrap SQLite DB + encrypted `FileKeyring` from YAML/JSON config |
 | `portus-protocol start` | Start HTTP REST + WebSocket node daemon |
 | `portus-protocol relay` | `start` standalone untrusted `ADR-023` relay |
-| `portus-protocol key` | `generate`, `inspect` |
+| `portus-protocol key` | `generate`, `inspect`, `list`, `add` (encrypted `FileKeyring` management) |
 | `portus-protocol capability` | `issue`, `delegate`, `verify`, `renew` |
 | `portus-protocol schema` | `list`, `get`, `register`, `validate` |
 | `portus-protocol state` | `list`, `get`, `head`, `ledger`, `sync` |

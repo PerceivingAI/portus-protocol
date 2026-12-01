@@ -511,3 +511,86 @@ pub struct RelayPullResponse {
     pub remaining: usize,
     pub acked_count: usize,
 }
+
+/// Lifecycle status of a `state_objects` or `mirrored_states` record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum StateObjectStatus {
+    Negotiating,
+    Escalated,
+    Committed,
+    Rejected,
+}
+
+impl StateObjectStatus {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Negotiating => "NEGOTIATING",
+            Self::Escalated => "ESCALATED",
+            Self::Committed => "COMMITTED",
+            Self::Rejected => "REJECTED",
+        }
+    }
+
+    #[must_use]
+    pub fn from_wire(s: &str) -> Option<Self> {
+        match s {
+            "NEGOTIATING" => Some(Self::Negotiating),
+            "ESCALATED" => Some(Self::Escalated),
+            "COMMITTED" => Some(Self::Committed),
+            "REJECTED" => Some(Self::Rejected),
+            _ => None,
+        }
+    }
+}
+
+/// Materialized state object wire record.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StateObjectRecord {
+    pub state_uri: String,
+    pub org_namespace: String,
+    pub schema_uri: String,
+    pub owner_role_uri: String,
+    pub current_version: u64,
+    pub status: StateObjectStatus,
+    pub materialized_state: Map<String, Value>,
+    pub last_packet_id: String,
+    pub updated_at: String,
+}
+
+/// Quorum progress metadata for an escalated Attention Deck card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckQuorumStatus {
+    pub required: u32,
+    pub collected: usize,
+    pub approved_by_dids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_action_id: Option<String>,
+}
+
+/// Escalation TTL status metadata for an Attention Deck card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckTtlStatus {
+    pub escalated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_seconds: Option<i64>,
+}
+
+/// Additive hydrated Attention Deck card combining `StateObjectRecord` with A2H presentation,
+/// policy breach reasons, governing escalation humans, quorum progress, and TTL status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HydratedDeckCard {
+    #[serde(flatten)]
+    pub state: StateObjectRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub a2h_presentation: Option<A2HPresentationSpec>,
+    pub breach_reasons: Vec<String>,
+    pub escalation_human_dids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intermediary_agent_did: Option<String>,
+    pub quorum: DeckQuorumStatus,
+    pub ttl: DeckTtlStatus,
+}
