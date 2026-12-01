@@ -489,9 +489,7 @@ pub fn verify_introduction_token_value(
     {
         let prf_hashes: Vec<&str> = prf_arr.iter().filter_map(Value::as_str).collect();
         let parent = options.parent_tokens.iter().find(|cand| {
-            hash_introduction_token_value(cand)
-                .ok()
-                .is_some_and(|h| prf_hashes.contains(&h.as_str()))
+            hash_introduction_token_value(cand).is_ok_and(|h| prf_hashes.contains(&h.as_str()))
         });
         let Some(parent_tok) = parent else {
             return VerificationOutcome::err(
