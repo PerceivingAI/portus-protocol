@@ -1394,6 +1394,7 @@ async fn handle_bridge_sync(
     }))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn handle_attention_metrics(
     State(st): State<ServerState>,
     extensions: Extensions,
@@ -1408,6 +1409,10 @@ async fn handle_attention_metrics(
         return resp;
     }
     let all = st.daemon.ledger.list_state_objects(None).unwrap_or_default();
+    let negotiating = all
+        .iter()
+        .filter(|s| s.status == StateObjectStatus::Negotiating)
+        .count();
     let escalated = all
         .iter()
         .filter(|s| s.status == StateObjectStatus::Escalated)
@@ -1420,11 +1425,103 @@ async fn handle_attention_metrics(
         .iter()
         .filter(|s| s.status == StateObjectStatus::Rejected)
         .count();
+
+    let mut autonomous_committed = 0_usize;
+    let mut crit_count = 0_usize;
+    let mut next_count = 0_usize;
+    let mut ambient_count = 0_usize;
+    let mut ttl_expired_count = 0_usize;
+    let mut resolve_durations: Vec<i64> = Vec::new();
+    let mut breach_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+
+    for s in &all {
+        let history = st
+            .daemon
+            .ledger
+            .get_ledger_history(&s.state_uri)
+            .unwrap_or_default();
+        let mut had_escalation = false;
+        let mut pending_escalate_ts: Option<chrono::DateTime<Utc>> = None;
+
+        for entry in &history {
+            if entry.packet.sender.capability_token == "SYSTEM_TTL_EXPIRATION" {
+                ttl_expired_count += 1;
+            }
+            if entry.intent == portus_protocol_core::contracts::IntentVerb::Escalate {
+                had_escalation = true;
+                if pending_escalate_ts.is_none() {
+                    pending_escalate_ts = chrono::DateTime::parse_from_rfc3339(&entry.timestamp)
+                        .ok()
+                        .map(|dt| dt.with_timezone(&Utc));
+                }
+                match entry.a2h_presentation.as_ref().map(|p| p.urgency) {
+                    Some(A2HUrgency::CriticalInterrupt) => crit_count += 1,
+                    Some(A2HUrgency::AmbientDigest) => ambient_count += 1,
+                    Some(A2HUrgency::NextBreak) | None => next_count += 1,
+                }
+                if let Some(ref reasons) = entry.gatekeeper.breach_reasons {
+                    for r in reasons {
+                        *breach_counts.entry(r.clone()).or_insert(0) += 1;
+                    }
+                }
+            } else if entry.intent == portus_protocol_core::contracts::IntentVerb::Resolve
+                && let Some(esc_dt) = pending_escalate_ts.take()
+                && let Ok(res_dt) = chrono::DateTime::parse_from_rfc3339(&entry.timestamp)
+            {
+                let secs = (res_dt.with_timezone(&Utc) - esc_dt).num_seconds().max(0);
+                resolve_durations.push(secs);
+            }
+        }
+
+        if s.status == StateObjectStatus::Committed && !had_escalation {
+            autonomous_committed += 1;
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    let autonomy_rate_pct = if committed > 0 {
+        let pct = (autonomous_committed as f64 / committed as f64) * 100.0;
+        Some((pct * 10.0).round() / 10.0)
+    } else {
+        None
+    };
+
+    resolve_durations.sort_unstable();
+    let median_time_to_resolve_seconds = if resolve_durations.is_empty() {
+        None
+    } else {
+        let mid = resolve_durations.len() / 2;
+        if resolve_durations.len() % 2 == 1 {
+            Some(resolve_durations[mid])
+        } else {
+            Some(i64::midpoint(resolve_durations[mid - 1], resolve_durations[mid]))
+        }
+    };
+
+    let mut top_reasons: Vec<(String, usize)> = breach_counts.into_iter().collect();
+    top_reasons.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    top_reasons.truncate(5);
+    let top_breach_reasons: Vec<Value> = top_reasons
+        .into_iter()
+        .map(|(reason, count)| json!({ "reason": reason, "count": count }))
+        .collect();
+
     json_ok(&json!({
         "total_states": all.len(),
+        "negotiating": negotiating,
         "escalated": escalated,
         "committed": committed,
         "rejected": rejected,
+        "autonomy_rate_pct": autonomy_rate_pct,
+        "escalations_by_urgency": {
+            "critical_interrupt": crit_count,
+            "next_break": next_count,
+            "ambient_digest": ambient_count,
+        },
+        "ttl_expired_count": ttl_expired_count,
+        "median_time_to_resolve_seconds": median_time_to_resolve_seconds,
+        "top_breach_reasons": top_breach_reasons,
     }))
 }
 

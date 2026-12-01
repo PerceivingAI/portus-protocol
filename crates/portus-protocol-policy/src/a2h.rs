@@ -1,8 +1,9 @@
 //! Deterministic A2H decision card synthesizer (zero LLM involvement).
 
 use portus_protocol_core::contracts::{
-    A2HDecisionControl, A2HPresentationSpec, A2HUrgency, IntentPacket, ResolvesToIntent,
-    RoleContract, SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT, SCHEMA_SCHEDULE_SLOT,
+    A2HDecisionControl, A2HPresentationSpec, A2HUrgency, IntentPacket, IntentVerb,
+    ResolvesToIntent, RoleContract, SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT,
+    SCHEMA_SCHEDULE_SLOT, SCHEMA_TASK_NEGOTIATION,
 };
 use serde_json::{Map, Number, Value};
 
@@ -89,9 +90,34 @@ fn classify_urgency(
         }
     }
 
+    if packet.payload.schema_uri == SCHEMA_TASK_NEGOTIATION {
+        let cost = packet
+            .payload
+            .data
+            .get("estimated_cost_usd")
+            .and_then(Value::as_f64);
+        let limit = role.policy.max_autonomous_spend_usd.unwrap_or(0.0);
+        if let Some(c) = cost
+            && limit > 0.0
+            && c >= limit * 2.0
+        {
+            return A2HUrgency::CriticalInterrupt;
+        }
+    }
+
+    if packet.intent == IntentVerb::Escalate
+        && packet
+            .a2h_presentation
+            .as_ref()
+            .is_some_and(|p| p.urgency == A2HUrgency::AmbientDigest)
+    {
+        return A2HUrgency::AmbientDigest;
+    }
+
     A2HUrgency::NextBreak
 }
 
+#[allow(clippy::too_many_lines)]
 fn schema_headline(
     packet: &IntentPacket,
     role: &RoleContract,
@@ -172,6 +198,38 @@ fn schema_headline(
                 })
                 .unwrap_or("Deliverable");
             clamp_headline(&format!("Deliverable \"{title}\": {primary_reason}"))
+        }
+        SCHEMA_TASK_NEGOTIATION => {
+            let title = packet
+                .payload
+                .data
+                .get("task_title")
+                .and_then(Value::as_str)
+                .or_else(|| packet.payload.data.get("title").and_then(Value::as_str))
+                .or_else(|| packet.payload.data.get("task_id").and_then(Value::as_str))
+                .unwrap_or("Task");
+            let cost = packet
+                .payload
+                .data
+                .get("estimated_cost_usd")
+                .and_then(Value::as_f64);
+            let limit = role.policy.max_autonomous_spend_usd.unwrap_or(0.0);
+            if let Some(c) = cost {
+                if c > limit {
+                    return clamp_headline(&format!(
+                        "Task \"{title}\" ({}) exceeds {} autonomous limit ({}) by {}.",
+                        format_usd(c),
+                        role.role_uri,
+                        format_usd(limit),
+                        format_usd(c - limit)
+                    ));
+                }
+                return clamp_headline(&format!(
+                    "Task \"{title}\" ({}): {primary_reason}",
+                    format_usd(c)
+                ));
+            }
+            clamp_headline(&format!("Task \"{title}\": {primary_reason}"))
         }
         _ => clamp_headline(&primary_reason),
     }
@@ -300,6 +358,47 @@ fn schema_decision_controls(
                     preset_payload_override: None,
                 },
             ]
+        }
+        SCHEMA_TASK_NEGOTIATION => {
+            let cost = packet
+                .payload
+                .data
+                .get("estimated_cost_usd")
+                .and_then(Value::as_f64);
+            let limit = role.policy.max_autonomous_spend_usd;
+            let mut controls = vec![A2HDecisionControl {
+                action_id: "APPROVE_ONCE".to_owned(),
+                label: cost.map_or_else(
+                    || "Approve Task Override".to_owned(),
+                    |c| format!("Approve {} Task", format_usd(c)),
+                ),
+                resolves_to_intent: ResolvesToIntent::Commit,
+                preset_payload_override: None,
+            }];
+            if let (Some(lim), Some(c)) = (limit, cost)
+                && lim > 0.0
+                && c > lim
+            {
+                let mut preset = Map::new();
+                if let Some(num) = Number::from_f64(lim) {
+                    preset.insert("estimated_cost_usd".to_owned(), Value::Number(num));
+                }
+                #[allow(clippy::cast_possible_truncation)]
+                let rounded = lim.round() as i64;
+                controls.push(A2HDecisionControl {
+                    action_id: format!("COUNTER_{rounded}"),
+                    label: format!("Counter at {} Budget Cap", format_usd(lim)),
+                    resolves_to_intent: ResolvesToIntent::Propose,
+                    preset_payload_override: Some(preset),
+                });
+            }
+            controls.push(A2HDecisionControl {
+                action_id: "REJECT_PROPOSAL".to_owned(),
+                label: "Reject Task".to_owned(),
+                resolves_to_intent: ResolvesToIntent::Reject,
+                preset_payload_override: None,
+            });
+            controls
         }
         _ => vec![
             A2HDecisionControl {

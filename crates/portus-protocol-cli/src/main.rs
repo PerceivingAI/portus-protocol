@@ -36,6 +36,12 @@ const EXIT_RUNTIME: u8 = 1;
 const EXIT_VALIDATION: u8 = 2;
 const EXIT_PROTOCOL_REJECTION: u8 = 3;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum OutputFormat {
+    Json,
+    Table,
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "portus-protocol",
@@ -43,6 +49,9 @@ const EXIT_PROTOCOL_REJECTION: u8 = 3;
     about = "Portus Protocol v0.1.0 — single static daemon, relay, conformance runner, and agent CLI"
 )]
 struct Cli {
+    /// Output format (`json` default for agents/scripts; `table` opt-in for human review).
+    #[arg(long, global = true, value_enum, default_value_t = OutputFormat::Json)]
+    format: OutputFormat,
     #[command(subcommand)]
     command: Commands,
 }
@@ -525,9 +534,13 @@ async fn main() -> ExitCode {
         }
     };
 
+    let format = cli.format;
     match run(cli).await {
         Ok(val) => {
-            emit_json(&val);
+            match format {
+                OutputFormat::Json => emit_json(&val),
+                OutputFormat::Table => print!("{}", commands::render_table_output(&val)),
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(fail) => {

@@ -1125,6 +1125,35 @@ async fn p0_hydrated_deck_and_admin_http_routes_end_to_end() {
     let entries = audit_json.get("entries").unwrap().as_array().unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].get("result").and_then(Value::as_str), Some("ALLOWED"));
+
+    // 5. GET /v1/metrics/attention returns enriched autonomy KPIs & urgency breakdown
+    let metrics_resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/metrics/attention")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(metrics_resp.status(), StatusCode::OK);
+    let metrics_json = read_json(metrics_resp).await;
+    assert_eq!(metrics_json.get("escalated").and_then(Value::as_u64), Some(1));
+    assert_eq!(
+        metrics_json
+            .pointer("/escalations_by_urgency/critical_interrupt")
+            .and_then(Value::as_u64),
+        Some(1)
+    );
+    assert_eq!(
+        metrics_json
+            .get("top_breach_reasons")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(1)
+    );
 }
 
 #[tokio::test]

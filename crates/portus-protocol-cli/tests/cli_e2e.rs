@@ -379,6 +379,29 @@ fn cli_phase5_peer_schema_db_capability_and_policy_commands() {
         "policy simulate failed: {}",
         String::from_utf8_lossy(&sim.stdout)
     );
+    let sim_json: Value = serde_json::from_slice(&sim.stdout).unwrap();
+    assert!(sim_json.get("attention_impact").is_some());
+
+    // Opt-in `--format table` renders human-readable summary for policy simulate & db stats
+    let sim_table = Command::new(portus_bin())
+        .args(["--format", "table", "policy", "simulate", "--db"])
+        .arg(&db_path)
+        .args(["--role-uri", "role://personal/life", "--policy-file"])
+        .arg(&policy_file)
+        .output()
+        .unwrap();
+    assert_eq!(sim_table.status.code(), Some(0));
+    let sim_table_str = String::from_utf8_lossy(&sim_table.stdout);
+    assert!(sim_table_str.contains("Policy Simulation Impact"));
+
+    let stats_table = Command::new(portus_bin())
+        .args(["--format", "table", "db", "stats", "--db"])
+        .arg(&db_path)
+        .output()
+        .unwrap();
+    assert_eq!(stats_table.status.code(), Some(0));
+    let stats_table_str = String::from_utf8_lossy(&stats_table.stdout);
+    assert!(stats_table_str.contains("TABLE"));
 
     // 7. `portus skill print` & `portus skill install --dir <tmp>`
     let skill_print = Command::new(portus_bin())

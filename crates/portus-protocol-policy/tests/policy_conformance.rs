@@ -276,4 +276,44 @@ fn sender_a2h_controls_are_replaced_on_escalate_and_simulator_detects_diffs() {
     assert!(
         nb_eval.breach_reasons[0].contains("Task estimated cost ($300.00) exceeds autonomous spend limit ($200.00)")
     );
+    let task_a2h = nb_eval.a2h_presentation.unwrap();
+    assert!(task_a2h.headline.contains("Task \"t-1\""));
+
+    // Task-negotiation over role spend cap synthesizes COUNTER_<cap> control
+    let mut big_task = task_pkt.clone();
+    big_task.payload.data = json!({
+        "task_id": "t-2",
+        "task_title": "GPU Cluster",
+        "estimated_cost_usd": 1200
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let big_eval =
+        evaluate_packet_against_role_policy(&big_task, &role, &PolicyEvaluationContext::default());
+    let big_a2h = big_eval.a2h_presentation.unwrap();
+    assert_eq!(big_a2h.urgency, A2HUrgency::CriticalInterrupt);
+    assert!(big_a2h.headline.contains("GPU Cluster"));
+    assert!(
+        big_a2h
+            .decision_controls
+            .unwrap()
+            .iter()
+            .any(|c| c.action_id == "COUNTER_500")
+    );
+
+    // Explicit non-breach ESCALATE requesting AMBIENT_DIGEST preserves AMBIENT_DIGEST urgency
+    let mut ambient_pkt = task_pkt;
+    ambient_pkt.intent = IntentVerb::Escalate;
+    ambient_pkt.a2h_presentation = Some(A2HPresentationSpec {
+        urgency: A2HUrgency::AmbientDigest,
+        headline: "FYI".to_owned(),
+        decision_controls: None,
+    });
+    let amb_eval =
+        evaluate_packet_against_role_policy(&ambient_pkt, &role, &PolicyEvaluationContext::default());
+    assert_eq!(
+        amb_eval.a2h_presentation.unwrap().urgency,
+        A2HUrgency::AmbientDigest
+    );
 }

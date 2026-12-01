@@ -437,7 +437,21 @@ pub(crate) fn run_policy_action(action: PolicyAction) -> Result<Value, CliFailur
             }
 
             let sim = simulate_policy_against_ledger(&role, candidate_policy, &entries);
-            serde_json::to_value(sim).map_err(|e| CliFailure::runtime(e.to_string()))
+            let mut val =
+                serde_json::to_value(&sim).map_err(|e| CliFailure::runtime(e.to_string()))?;
+            let newly_esc = i64::try_from(sim.commit_to_escalate).unwrap_or(i64::MAX);
+            let auto_app = i64::try_from(sim.escalate_to_commit).unwrap_or(i64::MAX);
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert(
+                    "attention_impact".to_owned(),
+                    json!({
+                        "would_newly_escalate": sim.commit_to_escalate,
+                        "would_auto_approve": sim.escalate_to_commit,
+                        "net_escalation_delta": newly_esc - auto_app,
+                    }),
+                );
+            }
+            Ok(val)
         }
     }
 }
@@ -1557,6 +1571,284 @@ async fn run_deck_watch(
             }
         }
     }
+}
+
+fn format_ascii_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    let mut widths: Vec<usize> = headers.iter().map(|h| h.len()).collect();
+    for row in rows {
+        for (i, cell) in row.iter().enumerate() {
+            if let Some(w) = widths.get_mut(i) {
+                *w = (*w).max(cell.len());
+            }
+        }
+    }
+    let mut out = String::new();
+    let header_line: Vec<String> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| format!("{h:<width$}", width = widths[i]))
+        .collect();
+    out.push_str(&header_line.join(" | "));
+    out.push('\n');
+    let sep_line: Vec<String> = widths.iter().map(|&w| "-".repeat(w)).collect();
+    out.push_str(&sep_line.join("-+-"));
+    out.push('\n');
+    for row in rows {
+        let cells: Vec<String> = row
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{c:<width$}", width = widths.get(i).copied().unwrap_or(0)))
+            .collect();
+        out.push_str(&cells.join(" | "));
+        out.push('\n');
+    }
+    out
+}
+
+/// Renders a human-readable ASCII table/summary for opt-in `--format table` CLI output,
+/// falling back to pretty JSON for commands without a specialized table layout.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub(crate) fn render_table_output(val: &Value) -> String {
+    // 1. Attention Deck list (`{ cards: [...] }`)
+    if let Some(cards) = val.get("cards").and_then(Value::as_array) {
+        if cards.is_empty() {
+            return "Attention Deck is empty (0 escalated states).\n".to_owned();
+        }
+        let rows: Vec<Vec<String>> = cards
+            .iter()
+            .map(|c| {
+                let uri = c.get("state_uri").and_then(Value::as_str).unwrap_or("-");
+                let role = c.get("owner_role_uri").and_then(Value::as_str).unwrap_or("-");
+                let urg = c
+                    .pointer("/a2h_presentation/urgency")
+                    .and_then(Value::as_str)
+                    .unwrap_or("NEXT_BREAK");
+                let q_col = c.pointer("/quorum/collected").and_then(Value::as_u64).unwrap_or(0);
+                let q_req = c.pointer("/quorum/required").and_then(Value::as_u64).unwrap_or(1);
+                let ttl = c
+                    .pointer("/ttl/remaining_seconds")
+                    .and_then(Value::as_i64)
+                    .map_or_else(|| "none".to_owned(), |s| format!("{s}s"));
+                let headline = c
+                    .pointer("/a2h_presentation/headline")
+                    .and_then(Value::as_str)
+                    .unwrap_or("-");
+                vec![
+                    urg.to_owned(),
+                    uri.to_owned(),
+                    role.to_owned(),
+                    format!("{q_col}/{q_req}"),
+                    ttl,
+                    headline.to_owned(),
+                ]
+            })
+            .collect();
+        return format_ascii_table(&["URGENCY", "STATE_URI", "ROLE", "QUORUM", "TTL", "HEADLINE"], &rows);
+    }
+
+    // 2. Single hydrated deck card (`deck show`)
+    if val.get("quorum").is_some() && val.get("state_uri").is_some() {
+        let uri = val.get("state_uri").and_then(Value::as_str).unwrap_or("-");
+        let role = val.get("owner_role_uri").and_then(Value::as_str).unwrap_or("-");
+        let urg = val
+            .pointer("/a2h_presentation/urgency")
+            .and_then(Value::as_str)
+            .unwrap_or("NEXT_BREAK");
+        let headline = val
+            .pointer("/a2h_presentation/headline")
+            .and_then(Value::as_str)
+            .unwrap_or("-");
+        let q_col = val.pointer("/quorum/collected").and_then(Value::as_u64).unwrap_or(0);
+        let q_req = val.pointer("/quorum/required").and_then(Value::as_u64).unwrap_or(1);
+        let ttl = val
+            .pointer("/ttl/remaining_seconds")
+            .and_then(Value::as_i64)
+            .map_or_else(|| "none".to_owned(), |s| format!("{s}s"));
+        let mut out = format!(
+            "State:    {uri}\nRole:     {role}\nUrgency:  {urg}\nQuorum:   {q_col}/{q_req}\nTTL:      {ttl}\nHeadline: {headline}\n"
+        );
+        if let Some(ctrls) = val
+            .pointer("/a2h_presentation/decision_controls")
+            .and_then(Value::as_array)
+        {
+            out.push_str("\nDecision Controls:\n");
+            let rows: Vec<Vec<String>> = ctrls
+                .iter()
+                .map(|c| {
+                    vec![
+                        c.get("action_id").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        c.get("resolves_to_intent").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        c.get("label").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    ]
+                })
+                .collect();
+            out.push_str(&format_ascii_table(&["ACTION_ID", "INTENT", "LABEL"], &rows));
+        }
+        return out;
+    }
+
+    // 3. Policy simulation (`policy simulate`)
+    if let Some(impact) = val.get("attention_impact") {
+        let role = val.get("role_uri").and_then(Value::as_str).unwrap_or("-");
+        let total = val.get("total_packets").and_then(Value::as_u64).unwrap_or(0);
+        let unchanged = val.get("unchanged").and_then(Value::as_u64).unwrap_or(0);
+        let changed = val.get("changed").and_then(Value::as_u64).unwrap_or(0);
+        let newly_esc = impact
+            .get("would_newly_escalate")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let auto_app = impact
+            .get("would_auto_approve")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let net = impact
+            .get("net_escalation_delta")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let mut out = format!(
+            "Policy Simulation Impact ({role})\n  Total Packets:        {total}\n  Unchanged:            {unchanged}\n  Changed:              {changed}\n  Would Newly Escalate: +{newly_esc}\n  Would Auto-Approve:   -{auto_app}\n  Net Escalation Delta: {net:+}\n"
+        );
+        if let Some(changes) = val.get("changes").and_then(Value::as_array)
+            && !changes.is_empty()
+        {
+            out.push('\n');
+            let rows: Vec<Vec<String>> = changes
+                .iter()
+                .map(|ch| {
+                    let reasons = ch
+                        .get("breach_reasons")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        })
+                        .unwrap_or_default();
+                    vec![
+                        ch.get("state_uri").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        ch.get("packet_id").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        ch.get("before").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        ch.get("after").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                        if reasons.is_empty() { "-".to_owned() } else { reasons },
+                    ]
+                })
+                .collect();
+            out.push_str(&format_ascii_table(&["STATE_URI", "PACKET_ID", "BEFORE", "AFTER", "REASONS"], &rows));
+        }
+        return out;
+    }
+
+    // 4. State list (`{ states: [...] }`)
+    if let Some(states) = val.get("states").and_then(Value::as_array) {
+        if states.is_empty() {
+            return "No state objects found.\n".to_owned();
+        }
+        let rows: Vec<Vec<String>> = states
+            .iter()
+            .map(|s| {
+                vec![
+                    s.get("status").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    s.get("state_uri").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    s.get("owner_role_uri").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    s.get("current_version")
+                        .and_then(Value::as_u64)
+                        .map_or_else(|| "-".to_owned(), |v| v.to_string()),
+                ]
+            })
+            .collect();
+        return format_ascii_table(&["STATUS", "STATE_URI", "ROLE", "VERSION"], &rows);
+    }
+
+    // 5. Role list (`{ roles: [...] }`)
+    if let Some(roles) = val.get("roles").and_then(Value::as_array) {
+        if roles.is_empty() {
+            return "No roles found.\n".to_owned();
+        }
+        let rows: Vec<Vec<String>> = roles
+            .iter()
+            .map(|r| {
+                let humans = r
+                    .get("escalation_human_dids")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                let quorum = r
+                    .get("quorum_required")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1);
+                let ttl = r
+                    .pointer("/policy/escalation_ttl")
+                    .and_then(Value::as_str)
+                    .unwrap_or("none");
+                vec![
+                    r.get("role_uri").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    quorum.to_string(),
+                    humans.to_string(),
+                    ttl.to_owned(),
+                ]
+            })
+            .collect();
+        return format_ascii_table(&["ROLE_URI", "QUORUM", "HUMANS", "TTL"], &rows);
+    }
+
+    // 6. Admin audit (`{ entries: [...] }`)
+    if let Some(entries) = val.get("entries").and_then(Value::as_array) {
+        if entries.is_empty() {
+            return "No audit entries found.\n".to_owned();
+        }
+        let rows: Vec<Vec<String>> = entries
+            .iter()
+            .map(|e| {
+                vec![
+                    e.get("timestamp").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    e.get("action").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    e.get("result").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    e.get("target").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    e.get("actor_did").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                ]
+            })
+            .collect();
+        return format_ascii_table(&["TIMESTAMP", "ACTION", "RESULT", "TARGET", "ACTOR_DID"], &rows);
+    }
+
+    // 7. DB stats (`{ actors: N, roles: N, states: { total, ... } }`)
+    if let Some(states_obj) = val.get("states").and_then(Value::as_object)
+        && val.get("actors").is_some()
+    {
+        let mut rows = vec![
+            vec![
+                "org_namespace".to_owned(),
+                val.get("org_namespace")
+                    .and_then(Value::as_str)
+                    .unwrap_or("-")
+                    .to_owned(),
+            ],
+            vec![
+                "actors".to_owned(),
+                val.get("actors").map_or_else(|| "0".to_owned(), Value::to_string),
+            ],
+            vec![
+                "roles".to_owned(),
+                val.get("roles").map_or_else(|| "0".to_owned(), Value::to_string),
+            ],
+            vec![
+                "peers".to_owned(),
+                val.get("peers").map_or_else(|| "0".to_owned(), Value::to_string),
+            ],
+            vec![
+                "custom_schemas".to_owned(),
+                val.get("custom_schemas")
+                    .map_or_else(|| "0".to_owned(), Value::to_string),
+            ],
+        ];
+        for (k, v) in states_obj {
+            rows.push(vec![format!("states.{k}"), v.to_string()]);
+        }
+        return format_ascii_table(&["TABLE", "COUNT"], &rows);
+    }
+
+    serde_json::to_string_pretty(val).unwrap_or_default()
 }
 
 pub(crate) async fn run_role_action(action: RoleAction) -> Result<Value, CliFailure> {
