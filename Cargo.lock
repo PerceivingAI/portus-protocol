@@ -1081,7 +1081,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "portus-core"
+name = "portus-protocol-cli"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "clap",
+ "ed25519-dalek",
+ "hex",
+ "portus-protocol-core",
+ "portus-protocol-daemon",
+ "portus-protocol-policy",
+ "portus-protocol-sdk",
+ "portus-protocol-storage",
+ "portus-protocol-transport",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "portus-protocol-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -1100,15 +1121,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "portus-daemon"
+name = "portus-protocol-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
  "hex",
- "portus-core",
- "portus-policy",
- "portus-storage",
+ "portus-protocol-core",
+ "portus-protocol-policy",
+ "portus-protocol-storage",
  "regex",
  "serde",
  "serde_json",
@@ -1121,43 +1142,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "portus-policy"
+name = "portus-protocol-policy"
 version = "0.1.0"
 dependencies = [
- "portus-core",
+ "portus-protocol-core",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "portus-protocol-cli"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "clap",
- "ed25519-dalek",
- "hex",
- "portus-core",
- "portus-daemon",
- "portus-policy",
- "portus-sdk",
- "portus-storage",
- "portus-transport",
- "serde",
- "serde_json",
- "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "portus-sdk"
+name = "portus-protocol-sdk"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
  "futures-util",
- "portus-core",
+ "portus-protocol-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -1169,7 +1169,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "portus-storage"
+name = "portus-protocol-storage"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
@@ -1177,7 +1177,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "hex",
- "portus-core",
+ "portus-protocol-core",
  "rand_core 0.6.4",
  "rusqlite",
  "scrypt",
@@ -1189,7 +1189,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "portus-transport"
+name = "portus-protocol-transport"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -1197,9 +1197,9 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "hex",
- "portus-core",
- "portus-daemon",
- "portus-storage",
+ "portus-protocol-core",
+ "portus-protocol-daemon",
+ "portus-protocol-storage",
  "reqwest",
  "serde",
  "serde_json",

@@ -1,14 +1,14 @@
 # Portus Protocol (`v0.1.0`)
 
-A deterministic, cryptographically verifiable state-coordination protocol for autonomous agents and human-in-the-loop governance — shipped as a single static Rust binary (`portus-protocol`) and native Rust SDK (`portus-sdk`).
+A deterministic, cryptographically verifiable state-coordination protocol for autonomous agents and human-in-the-loop governance — shipped as a single static Rust binary (`portus-protocol`) and native Rust SDK (`portus-protocol-sdk`).
 
 ## Key Capabilities
 
-- **Zero-LLM Deterministic Gatekeeper (`portus-policy`):** 7-rule policy enforcement with bounded CEL evaluation, namespace/intent/spend/hop guards, and read-only historical policy simulation.
-- **Cryptographic Identity & Delegation (`portus-core`):** Ed25519 `did:key` identities, RFC 8785 JCS canonical signing, and bounded monotonic UCAN `prf` capability chains.
-- **Zero-Custody Human Escalation & Multi-Human Quorum (`portus-daemon`):** Out-of-bounds agent packets deterministically escalate with server-synthesized A2H controls; humans approve/reject via signed `ResolutionEnvelope`s with atomic SQLite quorum tracking.
-- **Federated Discovery, Verified Mirroring & Untrusted NAT Relay (`portus-transport`):** Signed `NodeIdentityDocument` discovery (`GET /v1/node`), pull-based and push-based `LedgerPage` mirroring (`POST /v1/ledger/sync`, `POST /v1/ledger/import`), and untrusted store-and-forward relay (`ADR-023`).
-- **Single Static Binary & Native Rust SDK (`portus-protocol-cli`, `portus-sdk`):** Bundled SQLite WAL persistence, AES-256-GCM + scrypt encrypted keyring, JSON-native CLI with deterministic exit codes (`0`/`1`/`2`/`3`), and async `PortusClient`, `AgentClient`, `AgentInbox` (polling + WebSocket `/v1/stream`), and `PortusRelayClient`.
+- **Zero-LLM Deterministic Gatekeeper (`portus-protocol-policy`):** 7-rule policy enforcement with bounded CEL evaluation, namespace/intent/spend/hop guards, and read-only historical policy simulation.
+- **Cryptographic Identity & Delegation (`portus-protocol-core`):** Ed25519 `did:key` identities, RFC 8785 JCS canonical signing, and bounded monotonic UCAN `prf` capability chains.
+- **Zero-Custody Human Escalation & Multi-Human Quorum (`portus-protocol-daemon`):** Out-of-bounds agent packets deterministically escalate with server-synthesized A2H controls; humans approve/reject via signed `ResolutionEnvelope`s with atomic SQLite quorum tracking.
+- **Federated Discovery, Verified Mirroring & Untrusted NAT Relay (`portus-protocol-transport`):** Signed `NodeIdentityDocument` discovery (`GET /v1/node`), pull-based and push-based `LedgerPage` mirroring (`POST /v1/ledger/sync`, `POST /v1/ledger/import`), and untrusted store-and-forward relay (`ADR-023`).
+- **Single Static Binary & Native Rust SDK (`portus-protocol-cli`, `portus-protocol-sdk`):** Bundled SQLite WAL persistence, AES-256-GCM + scrypt encrypted keyring, JSON-native CLI with deterministic exit codes (`0`/`1`/`2`/`3`), and async `PortusClient`, `AgentClient`, `AgentInbox` (polling + WebSocket `/v1/stream`), and `PortusRelayClient`.
 
 ---
 
@@ -18,12 +18,12 @@ The workspace enforces strict hexagonal dependency boundaries across 7 crates:
 
 | Crate | Responsibility |
 | :--- | :--- |
-| `portus-core` | Pure wire contracts, URI/JSON Schema/CEL validators, RFC 8785 JCS canonicalizer, Ed25519/`did:key`, UCAN `prf` chains (**zero I/O**) |
-| `portus-policy` | Deterministic 7-rule gatekeeper, A2H card synthesizer, and read-only policy simulator (depends only on `portus-core`) |
-| `portus-storage` | Bundled SQLite WAL persistence (`rusqlite`), encrypted `FileKeyring` (`zeroize`), and repositories |
-| `portus-daemon` | `StateDaemon` composition root, staged packet pipeline, escalation/quorum engine, declarative config bootstrap |
-| `portus-transport` | Axum HTTP REST + WebSocket server, router-level rate-limit & admission middleware, DNS-pinning SSRF peer client, untrusted `ADR-023` relay |
-| `portus-sdk` | Native Rust `PortusClient`, `AgentClient`, `AgentInbox` (poll + WebSocket `/v1/stream`), and `PortusRelayClient` |
+| `portus-protocol-core` | Pure wire contracts, URI/JSON Schema/CEL validators, RFC 8785 JCS canonicalizer, Ed25519/`did:key`, UCAN `prf` chains (**zero I/O**) |
+| `portus-protocol-policy` | Deterministic 7-rule gatekeeper, A2H card synthesizer, and read-only policy simulator (depends only on `portus-protocol-core`) |
+| `portus-protocol-storage` | Bundled SQLite WAL persistence (`rusqlite`), encrypted `FileKeyring` (`zeroize`), and repositories |
+| `portus-protocol-daemon` | `StateDaemon` composition root, staged packet pipeline, escalation/quorum engine, declarative config bootstrap |
+| `portus-protocol-transport` | Axum HTTP REST + WebSocket server, router-level rate-limit & admission middleware, DNS-pinning SSRF peer client, untrusted `ADR-023` relay |
+| `portus-protocol-sdk` | Native Rust `PortusClient`, `AgentClient`, `AgentInbox` (poll + WebSocket `/v1/stream`), and `PortusRelayClient` |
 | `portus-protocol-cli` | Single `portus-protocol` binary composing daemon, relay, conformance runner, and agent/admin CLI |
 
 ---
@@ -37,7 +37,7 @@ The workspace enforces strict hexagonal dependency boundaries across 7 crates:
 cargo build --release --locked --bin portus-protocol
 
 # Or install into ~/.cargo/bin
-cargo install --path crates/portus-cli --locked
+cargo install --path crates/portus-protocol-cli --locked
 ```
 
 ### Verify Normative Conformance (`121/121` Vectors)

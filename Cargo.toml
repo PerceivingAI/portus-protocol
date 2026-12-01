@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/portus-core",
-    "crates/portus-policy",
-    "crates/portus-storage",
-    "crates/portus-daemon",
-    "crates/portus-transport",
-    "crates/portus-sdk",
-    "crates/portus-cli",
+    "crates/portus-protocol-core",
+    "crates/portus-protocol-policy",
+    "crates/portus-protocol-storage",
+    "crates/portus-protocol-daemon",
+    "crates/portus-protocol-transport",
+    "crates/portus-protocol-sdk",
+    "crates/portus-protocol-cli",
 ]
 
 [workspace.package]
@@ -20,12 +20,12 @@ repository = "https://github.com/PerceivingAI/portus-protocol"
 publish = false
 
 [workspace.dependencies]
-portus-core = { path = "crates/portus-core" }
-portus-policy = { path = "crates/portus-policy" }
-portus-storage = { path = "crates/portus-storage" }
-portus-daemon = { path = "crates/portus-daemon" }
-portus-transport = { path = "crates/portus-transport" }
-portus-sdk = { path = "crates/portus-sdk" }
+portus-protocol-core = { path = "crates/portus-protocol-core" }
+portus-protocol-policy = { path = "crates/portus-protocol-policy" }
+portus-protocol-storage = { path = "crates/portus-protocol-storage" }
+portus-protocol-daemon = { path = "crates/portus-protocol-daemon" }
+portus-protocol-transport = { path = "crates/portus-protocol-transport" }
+portus-protocol-sdk = { path = "crates/portus-protocol-sdk" }
 
 # Audited third-party dependencies
 aes-gcm = "0.10"
