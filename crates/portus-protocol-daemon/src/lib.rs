@@ -12,8 +12,8 @@ pub use config::{
 };
 pub use daemon::{
     BearerCapabilityAuthResult, DeckFilter, DeckQuorumStatus, DeckTtlStatus, HydratedDeckCard,
-    PacketProcessingOptions, ProcessPacketResult, ResolveEscalationParams, StateDaemon,
-    StateDaemonOptions,
+    PacketProcessingOptions, ProcessPacketResult, ResolveEscalationParams, RoleHealth,
+    RoleHealthStatus, RoleWithHealth, StateDaemon, StateDaemonOptions,
 };
 pub use errors::DaemonError;
 pub use events::{DaemonEvent, DaemonEventBus};

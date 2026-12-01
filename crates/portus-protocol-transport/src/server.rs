@@ -29,7 +29,7 @@ use portus_protocol_core::signer::{
     IntroductionVerificationOptions, sign_node_identity, verify_introduction_token_value,
 };
 use portus_protocol_daemon::{
-    DaemonEvent, DeckFilter, PacketProcessingOptions, ResolveEscalationParams, StateDaemon,
+    DeckFilter, PacketProcessingOptions, ResolveEscalationParams, StateDaemon,
 };
 use portus_protocol_storage::{PeerTrustRecord, StateObjectStatus};
 use serde::{Deserialize, Serialize};
@@ -1040,9 +1040,9 @@ async fn handle_list_roles(
     ) {
         return resp;
     }
-    match st.daemon.roles.list_roles() {
+    match st.daemon.list_roles_with_health() {
         Ok(roles) => json_ok(&json!({ "roles": roles })),
-        Err(e) => error_response(PortusErrorCode::Internal, e.to_string()),
+        Err(err) => error_response(err.code(), err.to_string()),
     }
 }
 
@@ -1596,14 +1596,25 @@ async fn handle_ws_stream(
     if let Err(resp) = check_csrf_origin(&headers) {
         return resp;
     }
-    if let Err(resp) = authorize_control_or_read(
+    let peer_ip = client_ip(&extensions);
+    let require_first_frame_auth = match authorize_control_or_read(
         &headers,
-        client_ip(&extensions),
+        peer_ip,
         st.config.allow_local_admin_unlock,
         &st.daemon,
     ) {
-        return resp;
-    }
+        Ok(_) => false,
+        Err(resp) => {
+            // `FINDING-HITL-01`: Browser WebSockets cannot send Authorization headers.
+            // When the opt-in local Web UI is enabled on loopback, allow upgrade and require
+            // a first-frame `{ "type": "auth", "token": "<ucan>" }` within 5 seconds.
+            if st.config.ui_enabled && peer_ip.is_some_and(|ip| ip.is_loopback()) {
+                true
+            } else {
+                return resp;
+            }
+        }
+    };
     let urgency = match q.urgency.as_deref() {
         None => None,
         Some(raw) => {
@@ -1635,15 +1646,52 @@ async fn handle_ws_stream(
         human_did: q.human_did,
         urgency,
     };
-    let rx = st.daemon.events.subscribe();
-    ws.on_upgrade(move |socket| pump_events_to_ws(socket, rx, filter))
+    let daemon = st.daemon.clone();
+    ws.on_upgrade(move |socket| {
+        pump_events_to_ws(socket, daemon, filter, require_first_frame_auth)
+    })
+}
+
+#[derive(Deserialize)]
+struct WsFirstFrameAuth {
+    #[serde(rename = "type")]
+    msg_type: String,
+    token: String,
 }
 
 async fn pump_events_to_ws(
     mut socket: WebSocket,
-    mut rx: tokio::sync::broadcast::Receiver<DaemonEvent>,
+    daemon: StateDaemon,
     filter: WsStreamFilter,
+    require_first_frame_auth: bool,
 ) {
+    if require_first_frame_auth {
+        let auth_res = tokio::time::timeout(Duration::from_secs(5), socket.recv()).await;
+        let Ok(Some(Ok(Message::Text(text)))) = auth_res else {
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        };
+        let Ok(parsed) = serde_json::from_str::<WsFirstFrameAuth>(text.as_str()) else {
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        };
+        if parsed.msg_type != "auth"
+            || !daemon.verify_bearer_capability(parsed.token.trim(), None).valid
+        {
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
+        let ack = json!({
+            "event": "auth:ok",
+            "event_version": 1,
+            "timestamp": Utc::now().to_rfc3339(),
+        });
+        if socket.send(Message::Text(ack.to_string().into())).await.is_err() {
+            return;
+        }
+    }
+
+    let mut rx = daemon.events.subscribe();
     loop {
         tokio::select! {
             recv = rx.recv() => {

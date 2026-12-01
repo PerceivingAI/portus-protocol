@@ -1442,6 +1442,7 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
     assert_eq!(sync_json.get("synced").and_then(Value::as_bool), Some(true));
 
     let status_after = app_enabled
+        .clone()
         .oneshot(
             Request::builder()
                 .method(Method::GET)
@@ -1456,4 +1457,25 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
     let after_json = read_json(status_after).await;
     assert_eq!(after_json.get("enabled").and_then(Value::as_bool), Some(true));
     assert!(after_json.get("last_sync_at").and_then(Value::as_str).is_some());
+
+    // 3. GET /v1/roles includes derived read-only `health` indicator
+    let roles_resp = app_enabled
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/roles")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(roles_resp.status(), StatusCode::OK);
+    let roles_json = read_json(roles_resp).await;
+    assert_eq!(
+        roles_json
+            .pointer("/roles/0/health/status")
+            .and_then(Value::as_str),
+        Some("HEALTHY")
+    );
 }

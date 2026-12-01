@@ -1783,15 +1783,20 @@ pub(crate) fn render_table_output(val: &Value) -> String {
                     .pointer("/policy/escalation_ttl")
                     .and_then(Value::as_str)
                     .unwrap_or("none");
+                let health = r
+                    .pointer("/health/status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("HEALTHY");
                 vec![
                     r.get("role_uri").and_then(Value::as_str).unwrap_or("-").to_owned(),
+                    health.to_owned(),
                     quorum.to_string(),
                     humans.to_string(),
                     ttl.to_owned(),
                 ]
             })
             .collect();
-        return format_ascii_table(&["ROLE_URI", "QUORUM", "HUMANS", "TTL"], &rows);
+        return format_ascii_table(&["ROLE_URI", "HEALTH", "QUORUM", "HUMANS", "TTL"], &rows);
     }
 
     // 6. Admin audit (`{ entries: [...] }`)

@@ -282,10 +282,20 @@
     try {
       ws = new WebSocket(proto + "//" + window.location.host + "/v1/stream");
       ws.addEventListener("open", () => {
+        const tok = $("bearer-token").value.trim();
+        if (tok) {
+          ws.send(JSON.stringify({ type: "auth", token: tok }));
+        }
         statusEl.textContent = "Live";
         statusEl.className = "pill pill-ok";
       });
-      ws.addEventListener("message", () => {
+      ws.addEventListener("message", (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data);
+          if (parsed && parsed.event === "auth:ok") {
+            return;
+          }
+        } catch (_) {}
         void refreshAll();
       });
       ws.addEventListener("close", () => {

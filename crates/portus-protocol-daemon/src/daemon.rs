@@ -158,6 +158,32 @@ pub struct DeckFilter {
     pub urgency: Option<A2HUrgency>,
 }
 
+/// Derived read-only health classification for a `RoleContract`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoleHealthStatus {
+    Healthy,
+    NeedsRotation,
+    QuorumUnreachable,
+}
+
+/// Derived read-only role health summary reflecting active vs. deactivated/rotated actors.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RoleHealth {
+    pub status: RoleHealthStatus,
+    pub primary_agent_active: bool,
+    pub active_human_dids: Vec<String>,
+    pub inactive_human_dids: Vec<String>,
+}
+
+/// Additive wire projection of `RoleContract` plus its derived `RoleHealth`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RoleWithHealth {
+    #[serde(flatten)]
+    pub role: RoleContract,
+    pub health: RoleHealth,
+}
+
 /// Transactional Portus State Daemon composition root.
 #[derive(Clone)]
 pub struct StateDaemon {
@@ -1843,6 +1869,196 @@ impl StateDaemon {
         Ok(())
     }
 
+    /// Computes the derived read-only `RoleHealth` for a `RoleContract` without mutating it.
+    ///
+    /// # Errors
+    /// Returns `DaemonError` on storage failure.
+    pub fn compute_role_health(&self, role: &RoleContract) -> Result<RoleHealth, DaemonError> {
+        let primary_agent_active = self
+            .actors
+            .get_actor_by_did(&role.primary_agent_did)?
+            .is_some_and(|a| a.active);
+        let mut active_human_dids = Vec::with_capacity(role.escalation_human_dids.len());
+        let mut inactive_human_dids = Vec::new();
+        for did in &role.escalation_human_dids {
+            let is_active = self
+                .actors
+                .get_actor_by_did(did)?
+                .is_some_and(|a| a.actor_type == ActorType::Human && a.active);
+            if is_active {
+                active_human_dids.push(did.clone());
+            } else {
+                inactive_human_dids.push(did.clone());
+            }
+        }
+        let status = if active_human_dids.len() < role.quorum_required as usize {
+            RoleHealthStatus::QuorumUnreachable
+        } else if !primary_agent_active || !inactive_human_dids.is_empty() {
+            RoleHealthStatus::NeedsRotation
+        } else {
+            RoleHealthStatus::Healthy
+        };
+        Ok(RoleHealth {
+            status,
+            primary_agent_active,
+            active_human_dids,
+            inactive_human_dids,
+        })
+    }
+
+    /// Lists all `RoleContract`s paired with their derived read-only `RoleHealth`.
+    ///
+    /// # Errors
+    /// Returns `DaemonError` on storage failure.
+    pub fn list_roles_with_health(&self) -> Result<Vec<RoleWithHealth>, DaemonError> {
+        let roles = self.roles.list_roles()?;
+        let mut out = Vec::with_capacity(roles.len());
+        for role in roles {
+            let health = self.compute_role_health(&role)?;
+            out.push(RoleWithHealth { role, health });
+        }
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn prevalidate_admin_action_payload(&self, action: &AdminAction) -> Result<(), DaemonError> {
+        match action.action {
+            AdminActionKind::RoleUpdate => {
+                let humans = action
+                    .payload
+                    .get("escalation_human_dids")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        DaemonError::Validation(
+                            "ROLE_UPDATE payload requires 'escalation_human_dids' array."
+                                .to_owned(),
+                        )
+                    })?;
+                if humans.is_empty() {
+                    return Err(DaemonError::Validation(
+                        "ROLE_UPDATE 'escalation_human_dids' must not be empty.".to_owned(),
+                    ));
+                }
+                for v in humans {
+                    if v.as_str().is_none() {
+                        return Err(DaemonError::Validation(
+                            "All 'escalation_human_dids' entries must be strings.".to_owned(),
+                        ));
+                    }
+                }
+                if let Some(v) = action.payload.get("quorum_required")
+                    && !v.is_null()
+                    && v.as_u64().and_then(|q| u32::try_from(q).ok()).is_none()
+                {
+                    return Err(DaemonError::Validation(
+                        "'quorum_required' must be a positive integer.".to_owned(),
+                    ));
+                }
+                if let Some(v) = action.payload.get("escalation_ttl") {
+                    match v {
+                        Value::Null => {}
+                        Value::String(s) => {
+                            parse_duration_to_seconds(s).map_err(|e| {
+                                DaemonError::Validation(format!("Invalid escalation_ttl '{s}': {e}"))
+                            })?;
+                        }
+                        _ => {
+                            return Err(DaemonError::Validation(
+                                "'escalation_ttl' must be a duration string or null.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                Ok(())
+            }
+            AdminActionKind::PeerTrust => {
+                if !is_valid_did(&action.target) {
+                    return Err(DaemonError::Validation(format!(
+                        "PEER_TRUST target '{}' must be a valid did:key.",
+                        action.target
+                    )));
+                }
+                let op = action
+                    .payload
+                    .get("operation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("UPSERT")
+                    .to_ascii_uppercase();
+                match op.as_str() {
+                    "REVOKE" | "REMOVE" => Ok(()),
+                    "UPSERT" | "TRUST" => {
+                        let existing = self.peer_trust.get_peer(&action.target)?;
+                        let org_namespace = action
+                            .payload
+                            .get("org_namespace")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned)
+                            .or_else(|| existing.as_ref().map(|e| e.org_namespace.clone()))
+                            .ok_or_else(|| {
+                                DaemonError::Validation(
+                                    "PEER_TRUST UPSERT requires 'org_namespace'.".to_owned(),
+                                )
+                            })?;
+                        if !is_valid_org_uri(&org_namespace) {
+                            return Err(DaemonError::Validation(format!(
+                                "Invalid org_namespace '{org_namespace}'."
+                            )));
+                        }
+                        if let Some(ep_val) = action.payload.get("endpoint") {
+                            match ep_val {
+                                Value::Null => {}
+                                Value::String(ep) => {
+                                    if !is_valid_peer_endpoint_url(ep) {
+                                        return Err(DaemonError::Validation(format!(
+                                            "Blocked peer endpoint URL '{ep}' by PORTUS-SEC-003."
+                                        )));
+                                    }
+                                }
+                                _ => {
+                                    return Err(DaemonError::Validation(
+                                        "'endpoint' must be a URL string or null.".to_owned(),
+                                    ));
+                                }
+                            }
+                        }
+                        Ok(())
+                    }
+                    other => Err(DaemonError::Validation(format!(
+                        "Unsupported PEER_TRUST operation '{other}'. Expected UPSERT, TRUST, REVOKE, or REMOVE."
+                    ))),
+                }
+            }
+            AdminActionKind::KeyRotate => {
+                if !is_valid_did(&action.target) {
+                    return Err(DaemonError::Validation(format!(
+                        "KEY_ROTATE target '{}' must be a valid did:key.",
+                        action.target
+                    )));
+                }
+                let new_did = action
+                    .payload
+                    .get("new_did")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        DaemonError::Validation("KEY_ROTATE payload requires 'new_did'.".to_owned())
+                    })?;
+                if !is_valid_did(new_did) || new_did == action.target {
+                    return Err(DaemonError::Validation(format!(
+                        "Invalid KEY_ROTATE 'new_did' '{new_did}'."
+                    )));
+                }
+                if let Some(vf) = action.payload.get("valid_from").and_then(Value::as_str)
+                    && parse_rfc3339_utc(vf).is_none()
+                {
+                    return Err(DaemonError::Validation(format!(
+                        "Invalid KEY_ROTATE 'valid_from' RFC 3339 timestamp '{vf}'."
+                    )));
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// Verifies, audits, and executes a signed `AdminAction` (`ROLE_UPDATE`, `PEER_TRUST`, or
     /// `KEY_ROTATE`).
     ///
@@ -1856,6 +2072,9 @@ impl StateDaemon {
         now_iso: Option<&str>,
     ) -> Result<Value, DaemonError> {
         let now_str = now_iso.map_or_else(|| Utc::now().to_rfc3339(), ToOwned::to_owned);
+        // Validate payload structure BEFORE recording ALLOWED / consuming replay receipt
+        // (`FINDING-HITL-02`) so malformed payloads never leave a false ALLOWED audit record.
+        self.prevalidate_admin_action_payload(action)?;
         self.verify_and_record_admin_action(action, request_id, Some(&now_str))?;
 
         match action.action {
@@ -2185,10 +2404,22 @@ impl StateDaemon {
                     rotation_signature: rotation_sig,
                 })?;
 
+                let affected_role_uris: Vec<String> = self
+                    .roles
+                    .list_roles()?
+                    .into_iter()
+                    .filter(|r| {
+                        r.primary_agent_did == action.target
+                            || r.escalation_human_dids.iter().any(|d| d == &action.target)
+                    })
+                    .map(|r| r.role_uri)
+                    .collect();
+
                 Ok(json!({
                     "action": "KEY_ROTATE",
                     "old_did": action.target,
                     "new_actor": new_actor,
+                    "affected_role_uris": affected_role_uris,
                 }))
             }
         }

@@ -1413,11 +1413,50 @@ fn p0_pre_signature_envelope_guard_and_hardened_admin_rbac_and_hydrated_deck() {
         &root.signing_key(),
     )
     .unwrap();
-    daemon
+    let rot_res = daemon
         .execute_admin_action(&root_rotate, "req-rot-ok", Some(&now_iso))
         .unwrap();
     assert!(!daemon.actors.get_actor_by_did(&agent.did).unwrap().unwrap().active);
     assert!(daemon.actors.get_actor_by_did(&new_agent.did).unwrap().unwrap().active);
+    let affected = rot_res
+        .get("affected_role_uris")
+        .and_then(Value::as_array)
+        .unwrap();
+    assert!(affected.iter().any(|v| v.as_str() == Some("role://acme/ap")));
+
+    // Role health indicator reflects rotated primary agent (`NEEDS_ROTATION`)
+    let roles_health = daemon.list_roles_with_health().unwrap();
+    let ap_health = roles_health
+        .iter()
+        .find(|r| r.role.role_uri == "role://acme/ap")
+        .unwrap();
+    assert_eq!(ap_health.health.status, portus_protocol_daemon::RoleHealthStatus::NeedsRotation);
+    assert!(!ap_health.health.primary_agent_active);
+
+    // Malformed ROLE_UPDATE payload MUST fail pre-validation without recording a false ALLOWED audit
+    let audits_before = daemon.admin_audit.list_audit(100).unwrap().len();
+    let bad_role_update = sign_admin_action(
+        &AdminAction {
+            actor_did: root.did.clone(),
+            action: AdminActionKind::RoleUpdate,
+            target: role_ap.role_uri.clone(),
+            payload: json!({ "escalation_human_dids": [] }).as_object().unwrap().clone(),
+            timestamp: now_iso.clone(),
+            signature: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+    assert_eq!(
+        daemon
+            .execute_admin_action(&bad_role_update, "req-bad-payload", Some(&now_iso))
+            .unwrap_err()
+            .code()
+            .as_str(),
+        "PORTUS-E-VALIDATION"
+    );
+    let audits_after = daemon.admin_audit.list_audit(100).unwrap().len();
+    assert_eq!(audits_before, audits_after);
 }
 
 #[tokio::test]
