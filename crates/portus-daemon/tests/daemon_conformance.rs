@@ -1273,7 +1273,7 @@ fn p0_pre_signature_envelope_guard_and_hardened_admin_rbac_and_hydrated_deck() {
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].state.state_uri, "state://acme/invoices/inv_p0_1");
     assert!(cards[0].a2h_presentation.is_some());
-    assert!(!cards[0].breach_reasons.is_empty());
+    assert_ne!(cards[0].breach_reasons, Vec::<String>::new());
     assert_eq!(cards[0].quorum.required, 1);
     assert!(cards[0].ttl.expires_at.is_some());
 
@@ -1287,7 +1287,7 @@ fn p0_pre_signature_envelope_guard_and_hardened_admin_rbac_and_hydrated_deck() {
             Some(&now_iso),
         )
         .unwrap();
-    assert!(empty.is_empty());
+    assert_eq!(empty, Vec::new());
 
     // 3. Hardened AdminAction RBAC:
     // 3a. AP human CANNOT ROLE_UPDATE founder's role (cross-role escalation blocked)
