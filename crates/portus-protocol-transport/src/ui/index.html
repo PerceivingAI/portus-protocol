@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portus Protocol — Attention Deck</title>
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Portus Attention Deck</h1>
+      <span id="ws-status" class="pill pill-muted">Disconnected</span>
+    </div>
+    <div id="metrics" class="metrics">
+      <span>Total: <strong id="m-total">0</strong></span>
+      <span>Escalated: <strong id="m-escalated">0</strong></span>
+      <span>Committed: <strong id="m-committed">0</strong></span>
+      <span>Rejected: <strong id="m-rejected">0</strong></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel controls">
+      <div class="field">
+        <label for="bearer-token">UCAN Bearer Token (in-memory only)</label>
+        <input id="bearer-token" type="password" autocomplete="off" placeholder="Optional on loopback with --allow-local-admin-unlock">
+      </div>
+      <div class="field">
+        <label for="filter-role">Role URI Filter</label>
+        <input id="filter-role" type="text" placeholder="role://org/ap">
+      </div>
+      <div class="field">
+        <label for="filter-urgency">Urgency</label>
+        <select id="filter-urgency">
+          <option value="">All</option>
+          <option value="CRITICAL_INTERRUPT">CRITICAL_INTERRUPT</option>
+          <option value="NEXT_BREAK">NEXT_BREAK</option>
+          <option value="AMBIENT_DIGEST">AMBIENT_DIGEST</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="btn-refresh" type="button" class="btn btn-primary">Refresh &amp; Connect</button>
+      </div>
+    </section>
+
+    <section class="panel signer">
+      <details>
+        <summary>Zero-Custody Browser Signer (optional — held in memory only, never persisted or sent to daemon)</summary>
+        <div class="signer-grid">
+          <div class="field">
+            <label for="human-did">Human DID (`did:key:z...`)</label>
+            <input id="human-did" type="text" autocomplete="off" placeholder="did:key:z6Mk...">
+          </div>
+          <div class="field">
+            <label for="human-seed">Ed25519 Seed Hex (64 hex chars, WebCrypto local sign)</label>
+            <input id="human-seed" type="password" autocomplete="off" placeholder="Never stored; leave blank to use Copy CLI mode">
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <div id="banner" class="banner hidden" role="status"></div>
+    <section id="deck-list" class="deck-list"></section>
+  </main>
+
+  <script src="/ui/app.js" defer></script>
+</body>
+</html>

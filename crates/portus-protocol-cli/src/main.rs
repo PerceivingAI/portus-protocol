@@ -82,6 +82,9 @@ enum Commands {
         /// Background escalation TTL sweep interval in seconds (`0` disables sweeper; defaults to node config or 30s).
         #[arg(long)]
         ttl_sweep_seconds: Option<u64>,
+        /// Enable the opt-in embedded local Web Attention Deck UI (`/` and `/deck`, disabled by default).
+        #[arg(long, default_value_t = false)]
+        ui: bool,
     },
     /// Manage or start a standalone untrusted ADR-023 store-and-forward relay.
     Relay {
@@ -583,6 +586,7 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             port,
             allow_local_admin_unlock,
             ttl_sweep_seconds,
+            ui,
         } => {
             let pass = resolve_passphrase(passphrase)?;
             let db_mgr =
@@ -606,6 +610,22 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             let sweep_secs = ttl_sweep_seconds
                 .or(configured_sweep)
                 .unwrap_or(DEFAULT_TTL_SWEEP_INTERVAL_SECONDS);
+            let ui_enabled = ui
+                || id_repo
+                    .get_meta("ui_enabled")
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?
+                    .as_deref()
+                    == Some("true");
+            let bridge_email_enabled = id_repo
+                .get_meta("bridge_email_enabled")
+                .map_err(|e| CliFailure::runtime(e.to_string()))?
+                .as_deref()
+                == Some("true");
+            let bridge_auto_upgrade_did_discovery = id_repo
+                .get_meta("bridge_auto_upgrade_did_discovery")
+                .map_err(|e| CliFailure::runtime(e.to_string()))?
+                .as_deref()
+                == Some("true");
             let webhooks: Vec<WebhookConfig> = id_repo
                 .get_meta("notification_webhooks_json")
                 .map_err(|e| CliFailure::runtime(e.to_string()))?
@@ -642,6 +662,9 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 ip_rate_limit_per_minute: 300,
                 peer_rate_limit_per_minute: 300,
                 max_concurrent_requests: 128,
+                ui_enabled,
+                bridge_email_enabled,
+                bridge_auto_upgrade_did_discovery,
             };
             let app = build_node_router(daemon, cfg);
             let addr: SocketAddr = format!("{host}:{port}")

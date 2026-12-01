@@ -257,6 +257,14 @@ impl StateDaemon {
         self.org_root_public_key.as_deref()
     }
 
+    /// Returns the sorted list of trusted `LEGACY_BRIDGE` DIDs configured on this daemon.
+    #[must_use]
+    pub fn trusted_bridge_dids(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.trusted_bridge_dids.iter().cloned().collect();
+        out.sort();
+        out
+    }
+
     /// Processes an `IntentPacket` through the 7-stage deterministic pipeline.
     ///
     /// # Errors

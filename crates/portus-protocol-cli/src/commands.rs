@@ -265,6 +265,30 @@ pub(crate) enum DeckAction {
         #[arg(long)]
         passphrase: Option<String>,
     },
+    /// Interactive terminal review mode for escalated Attention Deck cards (opt-in human review).
+    Watch {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long)]
+        human_did: Option<String>,
+        #[arg(long)]
+        role_uri: Option<String>,
+        #[arg(long)]
+        urgency: Option<String>,
+        #[arg(long)]
+        human_seed_hex: Option<String>,
+        #[arg(long)]
+        keyring: Option<std::path::PathBuf>,
+        #[arg(long)]
+        key_id: Option<String>,
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Render the current Attention Deck once and exit cleanly (non-interactive).
+        #[arg(long, default_value_t = false)]
+        once: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1311,6 +1335,226 @@ pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFail
                 )
                 .await
                 .map_err(CliFailure::from_sdk)
+        }
+        DeckAction::Watch {
+            url,
+            token,
+            human_did,
+            role_uri,
+            urgency,
+            human_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+            once,
+        } => {
+            run_deck_watch(
+                &url,
+                token,
+                human_did,
+                role_uri,
+                urgency,
+                human_seed_hex,
+                keyring,
+                key_id,
+                passphrase,
+                once,
+            )
+            .await
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+async fn run_deck_watch(
+    url: &str,
+    token: Option<String>,
+    human_did: Option<String>,
+    role_uri: Option<String>,
+    urgency: Option<String>,
+    human_seed_hex: Option<String>,
+    keyring: Option<std::path::PathBuf>,
+    key_id: Option<String>,
+    passphrase: Option<String>,
+    once: bool,
+) -> Result<Value, CliFailure> {
+    use std::io::Write as _;
+
+    let signer = if human_seed_hex.is_some() || keyring.is_some() || key_id.is_some() {
+        Some(resolve_signing_identity(
+            human_seed_hex,
+            keyring,
+            key_id,
+            passphrase,
+            "--human-seed-hex",
+        )?)
+    } else {
+        None
+    };
+    let effective_human_filter = human_did.or_else(|| signer.as_ref().map(|(d, _)| d.clone()));
+    let client = PortusClient::new(url, token).map_err(CliFailure::from_sdk)?;
+    let mut resolved_count = 0_usize;
+
+    loop {
+        let deck_val = client
+            .get_deck_filtered(
+                effective_human_filter.as_deref(),
+                None,
+                role_uri.as_deref(),
+                urgency.as_deref(),
+            )
+            .await
+            .map_err(CliFailure::from_sdk)?;
+        let cards_val = deck_val
+            .get("cards")
+            .cloned()
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        let cards: Vec<portus_protocol_core::contracts::HydratedDeckCard> =
+            serde_json::from_value(cards_val)
+                .map_err(|e| CliFailure::runtime(format!("Failed to parse deck cards: {e}")))?;
+
+        eprintln!("=== Portus Attention Deck ({} escalated) ===", cards.len());
+        if cards.is_empty() {
+            eprintln!("  All agents are operating within policy bounds.");
+        } else {
+            for (idx, card) in cards.iter().enumerate() {
+                let urg = card.a2h_presentation.as_ref().map_or("NEXT_BREAK", |p| match p.urgency {
+                    portus_protocol_core::contracts::A2HUrgency::CriticalInterrupt => "CRITICAL_INTERRUPT",
+                    portus_protocol_core::contracts::A2HUrgency::NextBreak => "NEXT_BREAK",
+                    portus_protocol_core::contracts::A2HUrgency::AmbientDigest => "AMBIENT_DIGEST",
+                });
+                let headline = card
+                    .a2h_presentation
+                    .as_ref()
+                    .map_or(card.state.state_uri.as_str(), |p| p.headline.as_str());
+                eprintln!(
+                    "\n[{}] [{}] {} ({})",
+                    idx + 1,
+                    urg,
+                    headline,
+                    card.state.state_uri
+                );
+                eprintln!(
+                    "    Role: {} | Quorum: {}/{} | TTL: {}",
+                    card.state.owner_role_uri,
+                    card.quorum.collected,
+                    card.quorum.required,
+                    card.ttl
+                        .remaining_seconds
+                        .map_or_else(|| "none".to_owned(), |s| format!("{s}s"))
+                );
+                for reason in &card.breach_reasons {
+                    eprintln!("    Breach: {reason}");
+                }
+                if let Some(ctrls) = card
+                    .a2h_presentation
+                    .as_ref()
+                    .and_then(|p| p.decision_controls.as_ref())
+                {
+                    for (c_idx, ctrl) in ctrls.iter().enumerate() {
+                        eprintln!(
+                            "      ({}.{}) {} [{} -> {}]",
+                            idx + 1,
+                            c_idx + 1,
+                            ctrl.label,
+                            ctrl.action_id,
+                            ctrl.resolves_to_intent.as_str()
+                        );
+                    }
+                }
+            }
+        }
+
+        if once {
+            return Ok(json!({
+                "ok": true,
+                "mode": "watch",
+                "cards_count": cards.len(),
+                "resolved_count": resolved_count,
+            }));
+        }
+
+        eprint!("\nCommand (<card>.<action> to resolve, 'r' refresh, 'q' quit): ");
+        let _ = std::io::stderr().flush();
+        let mut line = String::new();
+        let read_bytes = std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|e| CliFailure::runtime(format!("Failed reading stdin: {e}")))?;
+        if read_bytes == 0 {
+            return Ok(json!({
+                "ok": true,
+                "mode": "watch",
+                "resolved_count": resolved_count,
+            }));
+        }
+        let cmd = line.trim();
+        if cmd.eq_ignore_ascii_case("q") || cmd.eq_ignore_ascii_case("quit") {
+            return Ok(json!({
+                "ok": true,
+                "mode": "watch",
+                "resolved_count": resolved_count,
+            }));
+        }
+        if cmd.is_empty() || cmd.eq_ignore_ascii_case("r") || cmd.eq_ignore_ascii_case("refresh") {
+            continue;
+        }
+        let Some((card_part, action_part)) = cmd.split_once('.') else {
+            eprintln!("Invalid command '{cmd}'. Use <card>.<action> (e.g. 1.1), 'r', or 'q'.");
+            continue;
+        };
+        let (Ok(card_num), Ok(action_num)) = (card_part.parse::<usize>(), action_part.parse::<usize>())
+        else {
+            eprintln!("Invalid numbers in '{cmd}'.");
+            continue;
+        };
+        let Some(card) = card_num.checked_sub(1).and_then(|i| cards.get(i)) else {
+            eprintln!("Card #{card_num} not found.");
+            continue;
+        };
+        let Some(ctrl) = card
+            .a2h_presentation
+            .as_ref()
+            .and_then(|p| p.decision_controls.as_ref())
+            .and_then(|ctrls| action_num.checked_sub(1).and_then(|i| ctrls.get(i)))
+        else {
+            eprintln!("Action #{action_num} not found on card #{card_num}.");
+            continue;
+        };
+        let Some((ref signer_did, ref signer_sk)) = signer else {
+            eprintln!(
+                "No signing key configured. Re-run with --keyring <PATH> --key-id <ID> (or --human-seed-hex)."
+            );
+            continue;
+        };
+
+        let env = sign_resolution_envelope(
+            &ResolutionEnvelope {
+                state_uri: card.state.state_uri.clone(),
+                human_did: signer_did.clone(),
+                action_id: ctrl.action_id.clone(),
+                resolves_to_intent: Some(ctrl.resolves_to_intent),
+                payload_override: ctrl.preset_payload_override.clone(),
+                timestamp: Utc::now().to_rfc3339(),
+                signature: String::new(),
+            },
+            signer_sk,
+        )
+        .map_err(|e| CliFailure::validation(e.to_string()))?;
+        match client
+            .resolve_with_envelope(&env, env.resolves_to_intent, env.payload_override.clone())
+            .await
+        {
+            Ok(res) => {
+                resolved_count += 1;
+                let st = res
+                    .pointer("/state/status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("OK");
+                eprintln!("Resolved {} -> {st}", card.state.state_uri);
+            }
+            Err(err) => {
+                eprintln!("Resolution failed: {err}");
+            }
         }
     }
 }

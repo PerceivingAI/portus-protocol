@@ -141,6 +141,9 @@ fn setup_node(
         ip_rate_limit_per_minute: ip_rate_limit,
         peer_rate_limit_per_minute: 100,
         max_concurrent_requests: 32,
+        ui_enabled: false,
+        bridge_email_enabled: false,
+        bridge_auto_upgrade_did_discovery: false,
     };
     (root, agent, daemon, cfg)
 }
@@ -1279,4 +1282,149 @@ async fn outbound_webhook_dispatcher_delivers_ed25519_signed_escalation_payload(
         &sig,
         &root.public_key_hex,
     ));
+}
+
+#[tokio::test]
+async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() {
+    let (root, agent, daemon, mut cfg) = setup_node(
+        "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "org://ui-bridge",
+        true,
+        100,
+    );
+    let now_epoch = Utc::now().timestamp();
+    let cap_tok = issue_capability_token(
+        &CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: "role://ui-bridge/public-ap".to_owned(),
+            att: vec![CapabilityAttenuation {
+                with: "state://ui-bridge/invoices/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 60),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+
+    // 1. Default config (ui_enabled=false, bridge_email_enabled=false): UI 404, bridge sync 403
+    let app_disabled = build_node_router(daemon.clone(), cfg.clone());
+    let ui_404 = app_disabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/deck")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ui_404.status(), StatusCode::NOT_FOUND);
+
+    let bridge_status = app_disabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/bridge/status")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge_status.status(), StatusCode::OK);
+    let st_json = read_json(bridge_status).await;
+    assert_eq!(st_json.get("enabled").and_then(Value::as_bool), Some(false));
+
+    let sync_denied = app_disabled
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/v1/bridge/sync")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sync_denied.status(), StatusCode::FORBIDDEN);
+
+    // 2. Opt-in UI + Bridge enabled: UI serves HTML/CSS/JS with strict self-hosted CSP, bridge sync works
+    cfg.ui_enabled = true;
+    cfg.bridge_email_enabled = true;
+    let app_enabled = build_node_router(daemon, cfg);
+
+    let ui_ok = app_enabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/deck")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ui_ok.status(), StatusCode::OK);
+    let csp = ui_ok
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(csp.contains("default-src 'self'"));
+    assert!(!csp.contains("unsafe-inline"));
+
+    let js_ok = app_enabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/ui/app.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(js_ok.status(), StatusCode::OK);
+
+    let sync_ok = app_enabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/v1/bridge/sync")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::from(r#"{"packets":[],"resolutions":[]}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sync_ok.status(), StatusCode::OK);
+    let sync_json = read_json(sync_ok).await;
+    assert_eq!(sync_json.get("synced").and_then(Value::as_bool), Some(true));
+
+    let status_after = app_enabled
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/v1/bridge/status")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(status_after.status(), StatusCode::OK);
+    let after_json = read_json(status_after).await;
+    assert_eq!(after_json.get("enabled").and_then(Value::as_bool), Some(true));
+    assert!(after_json.get("last_sync_at").and_then(Value::as_str).is_some());
 }

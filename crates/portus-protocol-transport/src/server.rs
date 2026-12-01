@@ -45,6 +45,7 @@ use crate::security::{
 
 /// Configuration for `PortusHttpServer`.
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PortusServerConfig {
     pub org_namespace: String,
     pub node_did: String,
@@ -55,6 +56,12 @@ pub struct PortusServerConfig {
     pub ip_rate_limit_per_minute: u32,
     pub peer_rate_limit_per_minute: u32,
     pub max_concurrent_requests: usize,
+    /// Opt-in embedded local Web Attention Deck UI (default `false`).
+    pub ui_enabled: bool,
+    /// Opt-in external legacy bridge adapter ingestion (`POST /v1/bridge/sync`, default `false`).
+    pub bridge_email_enabled: bool,
+    /// Whether legacy bridge auto-upgrades DID discovery (metadata exposed on `GET /v1/bridge/status`).
+    pub bridge_auto_upgrade_did_discovery: bool,
 }
 
 impl std::fmt::Debug for PortusServerConfig {
@@ -64,8 +71,17 @@ impl std::fmt::Debug for PortusServerConfig {
             .field("node_did", &self.node_did)
             .field("allow_local_admin_unlock", &self.allow_local_admin_unlock)
             .field("max_body_bytes", &self.max_body_bytes)
+            .field("ui_enabled", &self.ui_enabled)
+            .field("bridge_email_enabled", &self.bridge_email_enabled)
             .finish_non_exhaustive()
     }
+}
+
+#[derive(Debug, Default, Clone)]
+struct BridgeSyncSnapshot {
+    synced_at: Option<String>,
+    ingested_packets: usize,
+    ingested_resolutions: usize,
 }
 
 #[derive(Clone)]
@@ -76,7 +92,12 @@ struct ServerState {
     read_ip_limiter: FixedWindowRateLimiter,
     peer_limiter: FixedWindowRateLimiter,
     admission: Arc<Semaphore>,
+    bridge_sync: Arc<std::sync::Mutex<BridgeSyncSnapshot>>,
 }
+
+const UI_INDEX_HTML: &str = include_str!("ui/index.html");
+const UI_STYLES_CSS: &str = include_str!("ui/styles.css");
+const UI_APP_JS: &str = include_str!("ui/app.js");
 
 fn json_ok<T: Serialize>(value: &T) -> Response {
     let mut resp = (StatusCode::OK, Json(value)).into_response();
@@ -222,6 +243,7 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         config.peer_rate_limit_per_minute,
         Duration::from_mins(1),
     );
+    let ui_enabled = config.ui_enabled;
     let state = ServerState {
         daemon,
         config: Arc::new(config),
@@ -229,10 +251,11 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         read_ip_limiter,
         peer_limiter,
         admission: Arc::new(Semaphore::new(max_conc)),
+        bridge_sync: Arc::new(std::sync::Mutex::new(BridgeSyncSnapshot::default())),
     };
 
     let max_body = state.config.max_body_bytes;
-    Router::new()
+    let mut router = Router::new()
         .route("/healthz", get(handle_healthz))
         .route("/v1/node", get(handle_get_node))
         .route("/v1/schemas", get(handle_list_schemas))
@@ -251,8 +274,20 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         .route("/v1/roles/{*uri}", put(handle_put_role_humans))
         .route("/v1/admin/action", post(handle_post_admin_action))
         .route("/v1/admin/audit", get(handle_get_admin_audit))
+        .route("/v1/bridge/status", get(handle_bridge_status))
+        .route("/v1/bridge/sync", post(handle_bridge_sync))
         .route("/v1/metrics/attention", get(handle_attention_metrics))
-        .route("/v1/stream", get(handle_ws_stream))
+        .route("/v1/stream", get(handle_ws_stream));
+
+    if ui_enabled {
+        router = router
+            .route("/", get(handle_ui_index))
+            .route("/deck", get(handle_ui_index))
+            .route("/ui/styles.css", get(handle_ui_styles))
+            .route("/ui/app.js", get(handle_ui_script));
+    }
+
+    router
         .layer(middleware::from_fn_with_state(
             state.clone(),
             node_rate_limit_and_headers_middleware,
@@ -288,8 +323,20 @@ async fn node_rate_limit_and_headers_middleware(
         return quota_error_response("Per-IP rate limit exceeded.", retry);
     }
 
+    let is_ui_route = st.config.ui_enabled
+        && req.method() == Method::GET
+        && matches!(req.uri().path(), "/" | "/deck" | "/ui/styles.css" | "/ui/app.js");
+
     let mut resp = next.run(req).await;
     apply_security_headers(resp.headers_mut());
+    if is_ui_route {
+        resp.headers_mut().insert(
+            axum::http::header::CONTENT_SECURITY_POLICY,
+            axum::http::HeaderValue::from_static(
+                "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+            ),
+        );
+    }
     resp
 }
 
@@ -1169,6 +1216,182 @@ async fn handle_get_admin_audit(
         }
         Err(e) => error_response(PortusErrorCode::Internal, e.to_string()),
     }
+}
+
+async fn handle_ui_index() -> Response {
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/html; charset=utf-8",
+        )],
+        UI_INDEX_HTML,
+    )
+        .into_response()
+}
+
+async fn handle_ui_styles() -> Response {
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        UI_STYLES_CSS,
+    )
+        .into_response()
+}
+
+async fn handle_ui_script() -> Response {
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        UI_APP_JS,
+    )
+        .into_response()
+}
+
+async fn handle_bridge_status(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+    let snap = st
+        .bridge_sync
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    json_ok(&json!({
+        "enabled": st.config.bridge_email_enabled,
+        "auto_upgrade_did_discovery": st.config.bridge_auto_upgrade_did_discovery,
+        "trusted_bridge_dids": st.daemon.trusted_bridge_dids(),
+        "last_sync_at": snap.synced_at,
+        "last_ingested_packets": snap.ingested_packets,
+        "last_ingested_resolutions": snap.ingested_resolutions,
+    }))
+}
+
+#[derive(Deserialize)]
+struct BridgeSyncBody {
+    #[serde(default)]
+    packets: Vec<IntentPacket>,
+    #[serde(default)]
+    resolutions: Vec<ResolutionEnvelope>,
+}
+
+async fn handle_bridge_sync(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Err(resp) = check_csrf_origin(&headers) {
+        return resp;
+    }
+    if body.len() > st.config.max_body_bytes {
+        return error_response(PortusErrorCode::Body, "Request body exceeds maximum size.");
+    }
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+    if !st.config.bridge_email_enabled {
+        return error_response(
+            PortusErrorCode::Policy,
+            "Legacy bridge ingestion is disabled on this node (bridge.email_enabled=false).",
+        );
+    }
+
+    let req: BridgeSyncBody = if body.is_empty() {
+        BridgeSyncBody {
+            packets: Vec::new(),
+            resolutions: Vec::new(),
+        }
+    } else {
+        match serde_json::from_slice::<BridgeSyncBody>(&body) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                return error_response(
+                    PortusErrorCode::Validation,
+                    "Malformed bridge sync body. Expected JSON with optional 'packets' and 'resolutions' arrays.",
+                );
+            }
+        }
+    };
+
+    let mut accepted_packets = 0_usize;
+    let mut accepted_resolutions = 0_usize;
+    let mut errors: Vec<Value> = Vec::new();
+
+    for pkt in &req.packets {
+        match st
+            .daemon
+            .process_packet(pkt, &PacketProcessingOptions::default())
+        {
+            Ok(_) => accepted_packets += 1,
+            Err(err) => errors.push(json!({
+                "kind": "packet",
+                "packet_id": pkt.packet_id,
+                "code": err.code().as_str(),
+                "message": err.to_string(),
+            })),
+        }
+    }
+
+    for env in &req.resolutions {
+        match st.daemon.resolve_escalation(&ResolveEscalationParams {
+            state_uri: env.state_uri.clone(),
+            human_did: env.human_did.clone(),
+            human_private_key: None,
+            resolution_envelope: Some(env.clone()),
+            relayer_did: Some(st.config.node_did.clone()),
+            relayer_private_key: Some(st.config.root_signing_key.clone()),
+            action_id: env.action_id.clone(),
+            resolves_to_intent: env.resolves_to_intent,
+            payload_override: env.payload_override.clone(),
+            patch_op: None,
+            now_iso: None,
+        }) {
+            Ok(_) => accepted_resolutions += 1,
+            Err(err) => errors.push(json!({
+                "kind": "resolution",
+                "state_uri": env.state_uri,
+                "code": err.code().as_str(),
+                "message": err.to_string(),
+            })),
+        }
+    }
+
+    let synced_at = Utc::now().to_rfc3339();
+    {
+        let mut snap = st
+            .bridge_sync
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        snap.synced_at = Some(synced_at.clone());
+        snap.ingested_packets = accepted_packets;
+        snap.ingested_resolutions = accepted_resolutions;
+    }
+
+    json_ok(&json!({
+        "synced": true,
+        "synced_at": synced_at,
+        "accepted_packets": accepted_packets,
+        "accepted_resolutions": accepted_resolutions,
+        "errors": errors,
+    }))
 }
 
 async fn handle_attention_metrics(

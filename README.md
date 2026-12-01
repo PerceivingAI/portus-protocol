@@ -121,7 +121,7 @@ All `portus-protocol` commands emit machine-readable JSON on stdout and use dete
 | `portus-protocol peer` | `discover`, `list`, `add`, `trust`, `revoke`, `remove`, `introduce` |
 | `portus-protocol policy` | `simulate` |
 | `portus-protocol agent` | `propose`, `commit`, `reject`, `query`, `inbox` (`--mode poll\|stream`) |
-| `portus-protocol deck` | `list`, `show`, `sign`, `resolve` (hydrated Attention Deck & zero-custody `ResolutionEnvelope`) |
+| `portus-protocol deck` | `list`, `show`, `sign`, `resolve`, `watch` (hydrated Attention Deck & zero-custody `ResolutionEnvelope`) |
 | `portus-protocol role` | `list`, `hot-swap` (PTO humans, quorum, and `escalation_ttl`) |
 | `portus-protocol admin` | `action` (`ROLE_UPDATE`, `PEER_TRUST`, `KEY_ROTATE`), `audit` |
 | `portus-protocol db` | `stats`, `integrity`, `export` |

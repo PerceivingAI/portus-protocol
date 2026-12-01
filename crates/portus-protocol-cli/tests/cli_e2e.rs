@@ -497,7 +497,7 @@ fn cli_phase5_peer_schema_db_capability_and_policy_commands() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::too_many_lines)]
 async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
     let db = portus_protocol_storage::DatabaseManager::open_in_memory().unwrap();
@@ -575,6 +575,9 @@ async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
         ip_rate_limit_per_minute: 300,
         peer_rate_limit_per_minute: 300,
         max_concurrent_requests: 64,
+        ui_enabled: false,
+        bridge_email_enabled: false,
+        bridge_auto_upgrade_did_discovery: false,
     };
     let app = portus_protocol_transport::build_node_router(daemon.clone(), cfg);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -703,6 +706,23 @@ async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
     assert_eq!(cards[0].state.state_uri, state_uri);
     let card = human_client.get_card(state_uri).await.unwrap();
     assert_eq!(card.quorum.required, 1);
+
+    // Verify `portus-protocol deck watch --once` renders the escalated card and exits 0
+    let watch_out = Command::new(portus_bin())
+        .args([
+            "deck",
+            "watch",
+            "--url",
+            &format!("http://{addr}"),
+            "--token",
+            human_client.client.bearer_token().unwrap(),
+            "--once",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(watch_out.status.code(), Some(0));
+    let watch_json: Value = serde_json::from_slice(&watch_out.stdout).unwrap();
+    assert_eq!(watch_json.get("cards_count").and_then(Value::as_u64), Some(1));
 
     let resolved = human_client
         .resolve_card(

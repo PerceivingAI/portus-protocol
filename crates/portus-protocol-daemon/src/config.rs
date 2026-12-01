@@ -429,6 +429,23 @@ pub fn bootstrap_node(
     let webhooks_json = serde_json::to_string(&config.notifications.webhooks)
         .map_err(|e| DaemonError::Validation(e.to_string()))?;
     identity_repo.set_meta("notification_webhooks_json", &webhooks_json)?;
+    identity_repo.set_meta("ui_enabled", if config.ui.enabled { "true" } else { "false" })?;
+    identity_repo.set_meta(
+        "bridge_email_enabled",
+        if config.bridge.email_enabled {
+            "true"
+        } else {
+            "false"
+        },
+    )?;
+    identity_repo.set_meta(
+        "bridge_auto_upgrade_did_discovery",
+        if config.bridge.auto_upgrade_did_discovery {
+            "true"
+        } else {
+            "false"
+        },
+    )?;
     identity_repo.record_key_history(&KeyHistoryRecord {
         key_id: "root".to_owned(),
         did: root_rec.did.clone(),

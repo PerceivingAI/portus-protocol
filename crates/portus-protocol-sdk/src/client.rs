@@ -568,4 +568,31 @@ impl PortusClient {
         self.request_json(Method::POST, "/v1/peers/introduce", Some(&body))
             .await
     }
+
+    /// Queries the optional legacy bridge adapter status (`GET /v1/bridge/status`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on HTTP or auth failure.
+    pub async fn get_bridge_status(&self) -> Result<Value, SdkError> {
+        self.request_json(Method::GET, "/v1/bridge/status", None)
+            .await
+    }
+
+    /// Submits signed `LEGACY_BRIDGE` packets and/or `ResolutionEnvelope`s from an external bridge
+    /// adapter (`POST /v1/bridge/sync`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on serialization, HTTP, or protocol rejection.
+    pub async fn sync_bridge(
+        &self,
+        packets: &[IntentPacket],
+        resolutions: &[ResolutionEnvelope],
+    ) -> Result<Value, SdkError> {
+        let body = json!({
+            "packets": packets,
+            "resolutions": resolutions,
+        });
+        self.request_json(Method::POST, "/v1/bridge/sync", Some(&body))
+            .await
+    }
 }
