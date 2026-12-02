@@ -55,6 +55,8 @@ pub struct PortusNodeConfig {
     pub federation: Option<FederationSection>,
     #[serde(default)]
     pub notifications: NotificationsSection,
+    #[serde(default)]
+    pub observability: ObservabilitySection,
 }
 
 impl PortusNodeConfig {
@@ -259,6 +261,18 @@ pub struct NotificationsSection {
     pub webhooks: Vec<WebhookConfig>,
 }
 
+/// Structured operational logging configuration (`observability:` in YAML; writes strictly to stderr).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObservabilitySection {
+    /// Log format: `"json"` (default) or `"text"`.
+    #[serde(default)]
+    pub log_format: Option<String>,
+    /// Log level: `"info"` (default), `"error"`, `"warn"`, `"debug"`, or `"off"`.
+    #[serde(default)]
+    pub log_level: Option<String>,
+}
+
 fn interpolate_env_vars(raw: &str) -> Result<String, DaemonError> {
     let re = Regex::new(r"\$\{([A-Z0-9_]+)(?::-(.*?))?\}")
         .map_err(|e| DaemonError::Internal(e.to_string()))?;
@@ -446,6 +460,30 @@ pub fn bootstrap_node(
             "false"
         },
     )?;
+    let log_format = config
+        .observability
+        .log_format
+        .as_deref()
+        .unwrap_or("json")
+        .to_ascii_lowercase();
+    if !matches!(log_format.as_str(), "json" | "text") {
+        return Err(DaemonError::Validation(format!(
+            "Invalid observability.log_format '{log_format}'. Expected 'json' or 'text'."
+        )));
+    }
+    let log_level = config
+        .observability
+        .log_level
+        .as_deref()
+        .unwrap_or("info")
+        .to_ascii_lowercase();
+    if !matches!(log_level.as_str(), "off" | "error" | "warn" | "info" | "debug") {
+        return Err(DaemonError::Validation(format!(
+            "Invalid observability.log_level '{log_level}'. Expected 'off', 'error', 'warn', 'info', or 'debug'."
+        )));
+    }
+    identity_repo.set_meta("observability_log_format", &log_format)?;
+    identity_repo.set_meta("observability_log_level", &log_level)?;
     identity_repo.record_key_history(&KeyHistoryRecord {
         key_id: "root".to_owned(),
         did: root_rec.did.clone(),

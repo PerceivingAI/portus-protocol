@@ -25,8 +25,9 @@ use portus_protocol_daemon::{
 use portus_protocol_sdk::{PortusClient, SdkError};
 use portus_protocol_storage::{DatabaseManager, FileKeyring, KeyKind, KeyRecord};
 use portus_protocol_transport::{
-    DEFAULT_MAX_BODY_BYTES, PortusRelayConfig, PortusServerConfig, build_node_router,
-    build_relay_router, spawn_webhook_dispatcher,
+    DEFAULT_MAX_BODY_BYTES, LogFormat, LogLevel, PortusRelayConfig, PortusServerConfig,
+    StructuredLogger, build_node_router, build_relay_router, spawn_event_logger,
+    spawn_webhook_dispatcher_with_logger,
 };
 use serde_json::{Value, json};
 
@@ -94,6 +95,12 @@ enum Commands {
         /// Enable the opt-in embedded local Web Attention Deck UI (`/` and `/deck`, disabled by default).
         #[arg(long, default_value_t = false)]
         ui: bool,
+        /// Structured log format written to stderr (`json` or `text`; defaults to node config or `json`).
+        #[arg(long)]
+        log_format: Option<String>,
+        /// Structured log level (`off`, `error`, `warn`, `info`, or `debug`; defaults to node config or `info`).
+        #[arg(long)]
+        log_level: Option<String>,
     },
     /// Manage or start a standalone untrusted ADR-023 store-and-forward relay.
     Relay {
@@ -182,6 +189,12 @@ enum RelayAction {
         port: u16,
         #[arg(long, default_value_t = 3600)]
         ttl: u64,
+        /// Structured log format written to stderr (`json` or `text`).
+        #[arg(long, default_value = "json")]
+        log_format: String,
+        /// Structured log level (`off`, `error`, `warn`, `info`, or `debug`).
+        #[arg(long, default_value = "info")]
+        log_level: String,
     },
 }
 
@@ -600,6 +613,8 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             allow_local_admin_unlock,
             ttl_sweep_seconds,
             ui,
+            log_format,
+            log_level,
         } => {
             let pass = resolve_passphrase(passphrase)?;
             let db_mgr =
@@ -644,6 +659,23 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 .map_err(|e| CliFailure::runtime(e.to_string()))?
                 .and_then(|raw| serde_json::from_str::<Vec<WebhookConfig>>(&raw).ok())
                 .unwrap_or_default();
+            let raw_fmt = log_format
+                .or_else(|| id_repo.get_meta("observability_log_format").ok().flatten())
+                .unwrap_or_else(|| "json".to_owned());
+            let parsed_fmt = LogFormat::parse(&raw_fmt).ok_or_else(|| {
+                CliFailure::validation(format!(
+                    "Invalid --log-format '{raw_fmt}'. Expected 'json' or 'text'."
+                ))
+            })?;
+            let raw_lvl = log_level
+                .or_else(|| id_repo.get_meta("observability_log_level").ok().flatten())
+                .unwrap_or_else(|| "info".to_owned());
+            let parsed_lvl = LogLevel::parse(&raw_lvl).ok_or_else(|| {
+                CliFailure::validation(format!(
+                    "Invalid --log-level '{raw_lvl}'. Expected 'off', 'error', 'warn', 'info', or 'debug'."
+                ))
+            })?;
+            let logger = StructuredLogger::new(parsed_fmt, parsed_lvl);
 
             let daemon = StateDaemon::new(
                 db_mgr,
@@ -659,14 +691,17 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             } else {
                 None
             };
-            let _webhook_dispatcher = spawn_webhook_dispatcher(
+            let _event_logger = spawn_event_logger(&daemon, logger);
+            let webhooks_count = webhooks.len();
+            let _webhook_dispatcher = spawn_webhook_dispatcher_with_logger(
                 &daemon,
                 root.did.clone(),
                 root_sk.clone(),
                 webhooks,
+                Some(logger),
             );
             let cfg = PortusServerConfig {
-                org_namespace: org_ns,
+                org_namespace: org_ns.clone(),
                 node_did: root.did.clone(),
                 root_public_key_hex: root.public_key_hex.clone(),
                 root_signing_key: root_sk,
@@ -696,6 +731,18 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             let listener = tokio::net::TcpListener::bind(addr)
                 .await
                 .map_err(|e| CliFailure::runtime(format!("Failed to bind {addr}: {e}")))?;
+            logger.info(
+                "daemon:started",
+                &json!({
+                    "listen_addr": addr.to_string(),
+                    "org_namespace": org_ns,
+                    "node_did": root.did,
+                    "ui_enabled": ui_enabled,
+                    "bridge_email_enabled": bridge_email_enabled,
+                    "ttl_sweep_seconds": sweep_secs,
+                    "webhooks_count": webhooks_count,
+                }),
+            );
             axum::serve(
                 listener,
                 app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -705,8 +752,26 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             Ok(json!({ "ok": true }))
         }
         Commands::Relay {
-            action: RelayAction::Start { host, port, ttl },
+            action:
+                RelayAction::Start {
+                    host,
+                    port,
+                    ttl,
+                    log_format,
+                    log_level,
+                },
         } => {
+            let parsed_fmt = LogFormat::parse(&log_format).ok_or_else(|| {
+                CliFailure::validation(format!(
+                    "Invalid --log-format '{log_format}'. Expected 'json' or 'text'."
+                ))
+            })?;
+            let parsed_lvl = LogLevel::parse(&log_level).ok_or_else(|| {
+                CliFailure::validation(format!(
+                    "Invalid --log-level '{log_level}'. Expected 'off', 'error', 'warn', 'info', or 'debug'."
+                ))
+            })?;
+            let logger = StructuredLogger::new(parsed_fmt, parsed_lvl);
             let app = build_relay_router(PortusRelayConfig {
                 default_ttl_seconds: ttl,
                 ..PortusRelayConfig::default()
@@ -717,6 +782,13 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             let listener = tokio::net::TcpListener::bind(addr)
                 .await
                 .map_err(|e| CliFailure::runtime(format!("Failed to bind {addr}: {e}")))?;
+            logger.info(
+                "relay:started",
+                &json!({
+                    "listen_addr": addr.to_string(),
+                    "default_ttl_seconds": ttl,
+                }),
+            );
             axum::serve(
                 listener,
                 app.into_make_service_with_connect_info::<SocketAddr>(),

@@ -338,8 +338,15 @@ async fn deliver_webhook_once(
     root_signing_key: SigningKey,
     event_name: &'static str,
     payload: Value,
+    logger: Option<crate::logging::StructuredLogger>,
 ) {
     if validate_outbound_url(&wh.url).is_err() {
+        if let Some(log) = logger {
+            log.warn(
+                "webhook:blocked_ssrf",
+                &json!({ "url": wh.url, "event": event_name }),
+            );
+        }
         return;
     }
     let Ok(canonical_body) = canonicalize_json(&payload) else {
@@ -369,6 +376,7 @@ async fn deliver_webhook_once(
 
     let max_attempts = wh.max_attempts.clamp(1, 5);
     let mut backoff_ms = 200_u64;
+    let mut last_error = String::new();
     for attempt in 0..max_attempts {
         let mut req = http
             .post(&wh.url)
@@ -383,15 +391,44 @@ async fn deliver_webhook_once(
         match req.send().await {
             Ok(resp) if resp.status().is_success() => return,
             Ok(resp) if resp.status().is_client_error() && resp.status() != reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                if let Some(log) = logger {
+                    log.warn(
+                        "webhook:rejected",
+                        &json!({
+                            "url": wh.url,
+                            "event": event_name,
+                            "status": resp.status().as_u16(),
+                        }),
+                    );
+                }
                 return;
             }
-            Ok(_) | Err(_) => {
+            Ok(resp) => {
+                last_error = format!("HTTP {}", resp.status().as_u16());
+                if attempt + 1 < max_attempts {
+                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
+                    backoff_ms = backoff_ms.saturating_mul(2);
+                }
+            }
+            Err(err) => {
+                last_error = err.to_string();
                 if attempt + 1 < max_attempts {
                     tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
                     backoff_ms = backoff_ms.saturating_mul(2);
                 }
             }
         }
+    }
+    if let Some(log) = logger {
+        log.warn(
+            "webhook:failed",
+            &json!({
+                "url": wh.url,
+                "event": event_name,
+                "attempts": max_attempts,
+                "error": last_error,
+            }),
+        );
     }
 }
 
@@ -406,6 +443,19 @@ pub fn spawn_webhook_dispatcher(
     root_signing_key: SigningKey,
     webhooks: Vec<WebhookConfig>,
 ) -> Option<tokio::task::JoinHandle<()>> {
+    spawn_webhook_dispatcher_with_logger(daemon, node_did, root_signing_key, webhooks, None)
+}
+
+/// Spawns a non-blocking background webhook dispatcher with an optional `StructuredLogger`
+/// for reporting SSRF blocks, 4xx rejections, and retry-exhausted delivery failures.
+#[must_use]
+pub fn spawn_webhook_dispatcher_with_logger(
+    daemon: &StateDaemon,
+    node_did: String,
+    root_signing_key: SigningKey,
+    webhooks: Vec<WebhookConfig>,
+    logger: Option<crate::logging::StructuredLogger>,
+) -> Option<tokio::task::JoinHandle<()>> {
     if webhooks.is_empty() {
         return None;
     }
@@ -419,6 +469,12 @@ pub fn spawn_webhook_dispatcher(
                     for wh in &webhooks {
                         if webhook_matches(wh, &serialized) {
                             let Ok(permit) = concurrency.clone().try_acquire_owned() else {
+                                if let Some(log) = logger {
+                                    log.warn(
+                                        "webhook:concurrency_shed",
+                                        &json!({ "url": wh.url, "event": serialized.event_name }),
+                                    );
+                                }
                                 continue;
                             };
                             let wh_clone = wh.clone();
@@ -429,7 +485,7 @@ pub fn spawn_webhook_dispatcher(
                             tokio::spawn(async move {
                                 let _permit = permit;
                                 deliver_webhook_once(
-                                    wh_clone, did_clone, key_clone, evt_name, payload,
+                                    wh_clone, did_clone, key_clone, evt_name, payload, logger,
                                 )
                                 .await;
                             });

@@ -7,8 +7,8 @@ pub mod events;
 
 pub use config::{
     ActorConfig, BootstrappedNode, DEFAULT_TTL_SWEEP_INTERVAL_SECONDS, FederationSection,
-    NodeSection, NotificationsSection, PortusNodeConfig, RoleConfig, ServerSection, StorageSection,
-    WebhookConfig, bootstrap_node, load_node_config,
+    NodeSection, NotificationsSection, ObservabilitySection, PortusNodeConfig, RoleConfig,
+    ServerSection, StorageSection, WebhookConfig, bootstrap_node, load_node_config,
 };
 pub use daemon::{
     BearerCapabilityAuthResult, DeckFilter, DeckQuorumStatus, DeckTtlStatus, HydratedDeckCard,
