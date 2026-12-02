@@ -1,6 +1,7 @@
 //! HTTP REST + `WebSocket` server, federation mirroring, peer client, and untrusted `ADR-023` relay.
 
 pub mod logging;
+pub mod metrics;
 pub mod mirror;
 pub mod peer_client;
 pub mod relay;
@@ -9,6 +10,10 @@ pub mod server;
 pub mod webhooks;
 
 pub use logging::{LogFormat, LogLevel, StructuredLogger, redact_secrets, spawn_event_logger};
+pub use metrics::{
+    AttentionMetricsSnapshot, PROMETHEUS_CONTENT_TYPE, TransportMetrics, WsConnectionGuard,
+    compute_attention_metrics, render_prometheus_metrics,
+};
 pub use mirror::{
     LedgerPage, import_committed_mirror_page, import_proposal_page, replay_ledger_packets,
     sign_ledger_page, verify_ledger_page_signature,
@@ -24,7 +29,7 @@ pub use security::{
 pub use server::{PortusServerConfig, build_node_router, build_signed_node_identity};
 pub use webhooks::{
     SerializedDaemonEvent, hmac_sha256_hex, serialize_daemon_event, spawn_webhook_dispatcher,
-    spawn_webhook_dispatcher_with_logger,
+    spawn_webhook_dispatcher_with_logger, spawn_webhook_dispatcher_with_observability,
 };
 
 #[cfg(test)]

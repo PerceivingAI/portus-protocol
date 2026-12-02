@@ -37,6 +37,10 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 
+use crate::metrics::{
+    PROMETHEUS_CONTENT_TYPE, TransportMetrics, compute_attention_metrics,
+    render_prometheus_metrics,
+};
 use crate::mirror::{LedgerPage, import_committed_mirror_page};
 use crate::security::{
     FixedWindowRateLimiter, apply_security_headers,
@@ -62,6 +66,10 @@ pub struct PortusServerConfig {
     pub bridge_email_enabled: bool,
     /// Whether legacy bridge auto-upgrades DID discovery (metadata exposed on `GET /v1/bridge/status`).
     pub bridge_auto_upgrade_did_discovery: bool,
+    /// Opt-in auth-gated Prometheus `GET /metrics` endpoint (default `false`).
+    pub prometheus_enabled: bool,
+    /// Shared transport-layer atomic metrics (optional; created automatically if `None`).
+    pub metrics: Option<Arc<TransportMetrics>>,
 }
 
 impl std::fmt::Debug for PortusServerConfig {
@@ -73,6 +81,7 @@ impl std::fmt::Debug for PortusServerConfig {
             .field("max_body_bytes", &self.max_body_bytes)
             .field("ui_enabled", &self.ui_enabled)
             .field("bridge_email_enabled", &self.bridge_email_enabled)
+            .field("prometheus_enabled", &self.prometheus_enabled)
             .finish_non_exhaustive()
     }
 }
@@ -93,6 +102,7 @@ struct ServerState {
     peer_limiter: FixedWindowRateLimiter,
     admission: Arc<Semaphore>,
     bridge_sync: Arc<std::sync::Mutex<BridgeSyncSnapshot>>,
+    metrics: Arc<TransportMetrics>,
 }
 
 const UI_INDEX_HTML: &str = include_str!("ui/index.html");
@@ -244,6 +254,11 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         Duration::from_mins(1),
     );
     let ui_enabled = config.ui_enabled;
+    let prometheus_enabled = config.prometheus_enabled;
+    let metrics = config
+        .metrics
+        .clone()
+        .unwrap_or_else(|| Arc::new(TransportMetrics::new()));
     let state = ServerState {
         daemon,
         config: Arc::new(config),
@@ -252,6 +267,7 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         peer_limiter,
         admission: Arc::new(Semaphore::new(max_conc)),
         bridge_sync: Arc::new(std::sync::Mutex::new(BridgeSyncSnapshot::default())),
+        metrics,
     };
 
     let max_body = state.config.max_body_bytes;
@@ -278,6 +294,10 @@ pub fn build_node_router(daemon: StateDaemon, config: PortusServerConfig) -> Rou
         .route("/v1/bridge/sync", post(handle_bridge_sync))
         .route("/v1/metrics/attention", get(handle_attention_metrics))
         .route("/v1/stream", get(handle_ws_stream));
+
+    if prometheus_enabled {
+        router = router.route("/metrics", get(handle_prometheus_metrics));
+    }
 
     if ui_enabled {
         router = router
@@ -309,6 +329,7 @@ async fn node_rate_limit_and_headers_middleware(
     }
 
     let Ok(_permit) = st.admission.clone().try_acquire_owned() else {
+        st.metrics.inc_http_rate_limited();
         return quota_error_response("Server admission concurrency cap reached.", 1);
     };
 
@@ -320,6 +341,7 @@ async fn node_rate_limit_and_headers_middleware(
         st.ip_limiter.check(&ip_key)
     };
     if let Err(retry) = rate_check {
+        st.metrics.inc_http_rate_limited();
         return quota_error_response("Per-IP rate limit exceeded.", retry);
     }
 
@@ -1406,7 +1428,6 @@ async fn handle_bridge_sync(
     }))
 }
 
-#[allow(clippy::too_many_lines)]
 async fn handle_attention_metrics(
     State(st): State<ServerState>,
     extensions: Extensions,
@@ -1420,121 +1441,51 @@ async fn handle_attention_metrics(
     ) {
         return resp;
     }
-    let all = st.daemon.ledger.list_state_objects(None).unwrap_or_default();
-    let negotiating = all
-        .iter()
-        .filter(|s| s.status == StateObjectStatus::Negotiating)
-        .count();
-    let escalated = all
-        .iter()
-        .filter(|s| s.status == StateObjectStatus::Escalated)
-        .count();
-    let committed = all
-        .iter()
-        .filter(|s| s.status == StateObjectStatus::Committed)
-        .count();
-    let rejected = all
-        .iter()
-        .filter(|s| s.status == StateObjectStatus::Rejected)
-        .count();
-
-    let mut autonomous_committed = 0_usize;
-    let mut crit_count = 0_usize;
-    let mut next_count = 0_usize;
-    let mut ambient_count = 0_usize;
-    let mut ttl_expired_count = 0_usize;
-    let mut resolve_durations: Vec<i64> = Vec::new();
-    let mut breach_counts: std::collections::BTreeMap<String, usize> =
-        std::collections::BTreeMap::new();
-
-    for s in &all {
-        let history = st
-            .daemon
-            .ledger
-            .get_ledger_history(&s.state_uri)
-            .unwrap_or_default();
-        let mut had_escalation = false;
-        let mut pending_escalate_ts: Option<chrono::DateTime<Utc>> = None;
-
-        for entry in &history {
-            if entry.packet.sender.capability_token == "SYSTEM_TTL_EXPIRATION" {
-                ttl_expired_count += 1;
-            }
-            if entry.intent == portus_protocol_core::contracts::IntentVerb::Escalate {
-                had_escalation = true;
-                if pending_escalate_ts.is_none() {
-                    pending_escalate_ts = chrono::DateTime::parse_from_rfc3339(&entry.timestamp)
-                        .ok()
-                        .map(|dt| dt.with_timezone(&Utc));
-                }
-                match entry.a2h_presentation.as_ref().map(|p| p.urgency) {
-                    Some(A2HUrgency::CriticalInterrupt) => crit_count += 1,
-                    Some(A2HUrgency::AmbientDigest) => ambient_count += 1,
-                    Some(A2HUrgency::NextBreak) | None => next_count += 1,
-                }
-                if let Some(ref reasons) = entry.gatekeeper.breach_reasons {
-                    for r in reasons {
-                        *breach_counts.entry(r.clone()).or_insert(0) += 1;
-                    }
-                }
-            } else if entry.intent == portus_protocol_core::contracts::IntentVerb::Resolve
-                && let Some(esc_dt) = pending_escalate_ts.take()
-                && let Ok(res_dt) = chrono::DateTime::parse_from_rfc3339(&entry.timestamp)
-            {
-                let secs = (res_dt.with_timezone(&Utc) - esc_dt).num_seconds().max(0);
-                resolve_durations.push(secs);
-            }
-        }
-
-        if s.status == StateObjectStatus::Committed && !had_escalation {
-            autonomous_committed += 1;
-        }
-    }
-
-    #[allow(clippy::cast_precision_loss)]
-    let autonomy_rate_pct = if committed > 0 {
-        let pct = (autonomous_committed as f64 / committed as f64) * 100.0;
-        Some((pct * 10.0).round() / 10.0)
-    } else {
-        None
-    };
-
-    resolve_durations.sort_unstable();
-    let median_time_to_resolve_seconds = if resolve_durations.is_empty() {
-        None
-    } else {
-        let mid = resolve_durations.len() / 2;
-        if resolve_durations.len() % 2 == 1 {
-            Some(resolve_durations[mid])
-        } else {
-            Some(i64::midpoint(resolve_durations[mid - 1], resolve_durations[mid]))
-        }
-    };
-
-    let mut top_reasons: Vec<(String, usize)> = breach_counts.into_iter().collect();
-    top_reasons.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    top_reasons.truncate(5);
-    let top_breach_reasons: Vec<Value> = top_reasons
+    let snap = compute_attention_metrics(&st.daemon);
+    let top_breach_reasons: Vec<Value> = snap
+        .top_breach_reasons
         .into_iter()
         .map(|(reason, count)| json!({ "reason": reason, "count": count }))
         .collect();
 
     json_ok(&json!({
-        "total_states": all.len(),
-        "negotiating": negotiating,
-        "escalated": escalated,
-        "committed": committed,
-        "rejected": rejected,
-        "autonomy_rate_pct": autonomy_rate_pct,
+        "total_states": snap.total_states,
+        "negotiating": snap.negotiating,
+        "escalated": snap.escalated,
+        "committed": snap.committed,
+        "rejected": snap.rejected,
+        "autonomy_rate_pct": snap.autonomy_rate_pct,
         "escalations_by_urgency": {
-            "critical_interrupt": crit_count,
-            "next_break": next_count,
-            "ambient_digest": ambient_count,
+            "critical_interrupt": snap.escalations_critical_interrupt,
+            "next_break": snap.escalations_next_break,
+            "ambient_digest": snap.escalations_ambient_digest,
         },
-        "ttl_expired_count": ttl_expired_count,
-        "median_time_to_resolve_seconds": median_time_to_resolve_seconds,
+        "ttl_expired_count": snap.ttl_expired_count,
+        "median_time_to_resolve_seconds": snap.median_time_to_resolve_seconds,
         "top_breach_reasons": top_breach_reasons,
     }))
+}
+
+async fn handle_prometheus_metrics(
+    State(st): State<ServerState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = authorize_control_or_read(
+        &headers,
+        client_ip(&extensions),
+        st.config.allow_local_admin_unlock,
+        &st.daemon,
+    ) {
+        return resp;
+    }
+    let body = render_prometheus_metrics(&st.daemon, &st.metrics);
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)],
+        body,
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1647,8 +1598,9 @@ async fn handle_ws_stream(
         urgency,
     };
     let daemon = st.daemon.clone();
+    let metrics = Arc::clone(&st.metrics);
     ws.on_upgrade(move |socket| {
-        pump_events_to_ws(socket, daemon, filter, require_first_frame_auth)
+        pump_events_to_ws(socket, daemon, filter, require_first_frame_auth, metrics)
     })
 }
 
@@ -1664,7 +1616,9 @@ async fn pump_events_to_ws(
     daemon: StateDaemon,
     filter: WsStreamFilter,
     require_first_frame_auth: bool,
+    metrics: Arc<TransportMetrics>,
 ) {
+    let _ws_guard = metrics.track_ws_connection();
     if require_first_frame_auth {
         let auth_res = tokio::time::timeout(Duration::from_secs(5), socket.recv()).await;
         let Ok(Some(Ok(Message::Text(text)))) = auth_res else {

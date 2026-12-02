@@ -601,6 +601,8 @@ async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
         ui_enabled: false,
         bridge_email_enabled: false,
         bridge_auto_upgrade_did_discovery: false,
+        prometheus_enabled: false,
+        metrics: None,
     };
     let app = portus_protocol_transport::build_node_router(daemon.clone(), cfg);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

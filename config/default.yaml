@@ -19,6 +19,11 @@ bridge:
   email_enabled: false
   auto_upgrade_did_discovery: false
 
+observability:
+  log_format: "json"
+  log_level: "info"
+  prometheus_enabled: false
+
 actors:
   - key_id: "owner_human"
     actor_type: "HUMAN"

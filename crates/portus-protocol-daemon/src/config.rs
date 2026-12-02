@@ -261,7 +261,7 @@ pub struct NotificationsSection {
     pub webhooks: Vec<WebhookConfig>,
 }
 
-/// Structured operational logging configuration (`observability:` in YAML; writes strictly to stderr).
+/// Structured operational logging and optional Prometheus metrics configuration (`observability:` in YAML).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObservabilitySection {
@@ -271,6 +271,9 @@ pub struct ObservabilitySection {
     /// Log level: `"info"` (default), `"error"`, `"warn"`, `"debug"`, or `"off"`.
     #[serde(default)]
     pub log_level: Option<String>,
+    /// Opt-in auth-gated Prometheus `GET /metrics` endpoint (default `false`).
+    #[serde(default)]
+    pub prometheus_enabled: bool,
 }
 
 fn interpolate_env_vars(raw: &str) -> Result<String, DaemonError> {
@@ -484,6 +487,14 @@ pub fn bootstrap_node(
     }
     identity_repo.set_meta("observability_log_format", &log_format)?;
     identity_repo.set_meta("observability_log_level", &log_level)?;
+    identity_repo.set_meta(
+        "observability_prometheus_enabled",
+        if config.observability.prometheus_enabled {
+            "true"
+        } else {
+            "false"
+        },
+    )?;
     identity_repo.record_key_history(&KeyHistoryRecord {
         key_id: "root".to_owned(),
         did: root_rec.did.clone(),

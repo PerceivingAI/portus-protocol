@@ -144,6 +144,8 @@ fn setup_node(
         ui_enabled: false,
         bridge_email_enabled: false,
         bridge_auto_upgrade_did_discovery: false,
+        prometheus_enabled: false,
+        metrics: None,
     };
     (root, agent, daemon, cfg)
 }
@@ -1478,4 +1480,95 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
             .and_then(Value::as_str),
         Some("HEALTHY")
     );
+}
+
+#[tokio::test]
+async fn opt_in_prometheus_metrics_endpoint_enforces_default_off_and_auth() {
+    let seed = "11".repeat(32);
+    let (root, agent, daemon, cfg_default) =
+        setup_node(&seed, "org://prom-org", false, 100);
+    let now_epoch = Utc::now().timestamp();
+    let cap_tok = issue_capability_token(
+        &CapabilityClaim {
+            iss: root.did.clone(),
+            sub: agent.did.clone(),
+            aud: "*".to_owned(),
+            role_uri: "role://prom-org/public-agent".to_owned(),
+            att: vec![CapabilityAttenuation {
+                with: "state://prom-org/*".to_owned(),
+                can: "*".to_owned(),
+                nb: None,
+            }],
+            exp: now_epoch + 3600,
+            nbf: Some(now_epoch - 5),
+            prf: None,
+            sig: String::new(),
+        },
+        &root.signing_key(),
+    )
+    .unwrap();
+
+    // 1. Default (`prometheus_enabled: false`) returns 404 Not Found.
+    let app_default = build_node_router(daemon.clone(), cfg_default.clone());
+    let resp_off = app_default
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_off.status(), StatusCode::NOT_FOUND);
+
+    // 2. Enabled (`prometheus_enabled: true`) requires authentication (401 without Bearer).
+    let shared_metrics = std::sync::Arc::new(portus_protocol_transport::TransportMetrics::new());
+    shared_metrics.inc_webhook_ok();
+    let mut cfg_enabled = cfg_default;
+    cfg_enabled.prometheus_enabled = true;
+    cfg_enabled.metrics = Some(shared_metrics);
+    let app_enabled = build_node_router(daemon, cfg_enabled);
+
+    let resp_unauth = app_enabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/metrics")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. Authorized GET /metrics returns Prometheus text 0.0.4 with bounded labels.
+    let resp_ok = app_enabled
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {cap_tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_ok.status(), StatusCode::OK);
+    let ct = resp_ok
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(ct, portus_protocol_transport::PROMETHEUS_CONTENT_TYPE);
+    let bytes = axum::body::to_bytes(resp_ok.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    assert!(text.contains("portus_roles_health_total{status=\"HEALTHY\"} 2"));
+    assert!(text.contains("portus_webhook_deliveries_total{result=\"ok\"} 1"));
+    assert!(text.contains("portus_http_rate_limited_total 0"));
+    assert!(!text.contains("did:key:"));
 }

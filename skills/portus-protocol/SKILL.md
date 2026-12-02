@@ -9,7 +9,7 @@ Use this skill whenever interacting with a Portus Protocol `v0.1.0` node, relay,
 
 ## Core Conventions
 
-- **JSON-only stdout:** Every `portus-protocol` command outputs structured JSON on stdout. Parse stdout directly; do not scrape human prose.
+- **JSON-only stdout:** Every `portus-protocol` command outputs structured JSON on stdout by default (always keep the default `--format json`; `--format table` is for human terminal review). Long-running `start` and `relay start` commands emit structured operational logs strictly to `stderr`.
 - **Deterministic exit codes:**
   - `0` — Success
   - `1` — Runtime / I/O / network / internal error
@@ -34,7 +34,7 @@ portus-protocol config validate --file config/default.yaml
 # Initialize SQLite database + AES-256-GCM/scrypt encrypted keyring
 portus-protocol init --config config/default.yaml --db portus.db --keyring portus.keyring.json
 
-# Start HTTP REST + WebSocket node daemon (bind loopback for local use)
+# Start HTTP REST + WebSocket node daemon (bind loopback for local use; opt-in --ui / --prometheus / --log-format json|text / --log-level off|error|warn|info|debug)
 portus-protocol start --db portus.db --keyring portus.keyring.json --host 127.0.0.1 --port 8787
 ```
 

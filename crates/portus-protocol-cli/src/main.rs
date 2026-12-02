@@ -24,10 +24,11 @@ use portus_protocol_daemon::{
 };
 use portus_protocol_sdk::{PortusClient, SdkError};
 use portus_protocol_storage::{DatabaseManager, FileKeyring, KeyKind, KeyRecord};
+use std::sync::Arc;
 use portus_protocol_transport::{
     DEFAULT_MAX_BODY_BYTES, LogFormat, LogLevel, PortusRelayConfig, PortusServerConfig,
-    StructuredLogger, build_node_router, build_relay_router, spawn_event_logger,
-    spawn_webhook_dispatcher_with_logger,
+    StructuredLogger, TransportMetrics, build_node_router, build_relay_router, spawn_event_logger,
+    spawn_webhook_dispatcher_with_observability,
 };
 use serde_json::{Value, json};
 
@@ -101,6 +102,9 @@ enum Commands {
         /// Structured log level (`off`, `error`, `warn`, `info`, or `debug`; defaults to node config or `info`).
         #[arg(long)]
         log_level: Option<String>,
+        /// Enable the opt-in auth-gated Prometheus `GET /metrics` endpoint (disabled by default).
+        #[arg(long, default_value_t = false)]
+        prometheus: bool,
     },
     /// Manage or start a standalone untrusted ADR-023 store-and-forward relay.
     Relay {
@@ -615,6 +619,7 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             ui,
             log_format,
             log_level,
+            prometheus,
         } => {
             let pass = resolve_passphrase(passphrase)?;
             let db_mgr =
@@ -676,6 +681,13 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 ))
             })?;
             let logger = StructuredLogger::new(parsed_fmt, parsed_lvl);
+            let prometheus_enabled = prometheus
+                || id_repo
+                    .get_meta("observability_prometheus_enabled")
+                    .map_err(|e| CliFailure::runtime(e.to_string()))?
+                    .as_deref()
+                    == Some("true");
+            let transport_metrics = Arc::new(TransportMetrics::new());
 
             let daemon = StateDaemon::new(
                 db_mgr,
@@ -693,12 +705,13 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             };
             let _event_logger = spawn_event_logger(&daemon, logger);
             let webhooks_count = webhooks.len();
-            let _webhook_dispatcher = spawn_webhook_dispatcher_with_logger(
+            let _webhook_dispatcher = spawn_webhook_dispatcher_with_observability(
                 &daemon,
                 root.did.clone(),
                 root_sk.clone(),
                 webhooks,
                 Some(logger),
+                Some(Arc::clone(&transport_metrics)),
             );
             let cfg = PortusServerConfig {
                 org_namespace: org_ns.clone(),
@@ -713,6 +726,8 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 ui_enabled,
                 bridge_email_enabled,
                 bridge_auto_upgrade_did_discovery,
+                prometheus_enabled,
+                metrics: Some(transport_metrics),
             };
             let app = build_node_router(daemon, cfg);
             let addr: SocketAddr = format!("{host}:{port}")
@@ -739,6 +754,7 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                     "node_did": root.did,
                     "ui_enabled": ui_enabled,
                     "bridge_email_enabled": bridge_email_enabled,
+                    "prometheus_enabled": prometheus_enabled,
                     "ttl_sweep_seconds": sweep_secs,
                     "webhooks_count": webhooks_count,
                 }),

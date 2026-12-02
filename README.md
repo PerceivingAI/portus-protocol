@@ -101,7 +101,7 @@ Portus Protocol ships an Agent Skill ([`skills/portus-protocol/SKILL.md`](skills
 
 ## CLI Command Reference
 
-All `portus-protocol` commands emit machine-readable JSON on stdout and use deterministic exit codes:
+All `portus-protocol` commands emit machine-readable JSON on stdout by default (`--format json|table` for optional human table review) and use deterministic exit codes:
 
 - `0` — Success
 - `1` — Runtime / I/O / internal error
@@ -112,8 +112,8 @@ All `portus-protocol` commands emit machine-readable JSON on stdout and use dete
 | :--- | :--- |
 | `portus-protocol version` | Print binary and protocol version |
 | `portus-protocol init` | Bootstrap SQLite DB + encrypted `FileKeyring` from YAML/JSON config |
-| `portus-protocol start` | Start HTTP REST + WebSocket node daemon |
-| `portus-protocol relay` | `start` standalone untrusted `ADR-023` relay |
+| `portus-protocol start` | Start HTTP REST + WebSocket node daemon (`--ui`, `--prometheus`, `--log-format`, `--log-level`) |
+| `portus-protocol relay` | `start` standalone untrusted `ADR-023` relay (`--log-format`, `--log-level`) |
 | `portus-protocol key` | `generate`, `inspect`, `list`, `add` (encrypted `FileKeyring` management) |
 | `portus-protocol capability` | `issue`, `delegate`, `verify`, `renew` |
 | `portus-protocol schema` | `list`, `get`, `register`, `validate` |
@@ -128,6 +128,16 @@ All `portus-protocol` commands emit machine-readable JSON on stdout and use dete
 | `portus-protocol skill` | `print`, `install` bundled `portus-protocol` agent skill (`SKILL.md`) |
 | `portus-protocol config` | `validate` |
 | `portus-protocol conformance` | Execute all `121` normative wire vectors in `spec/vectors/` |
+
+---
+
+## Operations & Integrations
+
+Portus stays 100% standalone by default, with opt-in, zero-dependency adapters for production fleets:
+
+- **Structured `stderr` Logging:** JSONL/text operational logs on `stderr` with secret redaction (`observability.log_format`, `observability.log_level`).
+- **Prometheus & Grafana (`GET /metrics`):** Opt-in, auth-gated Prometheus exposition format `0.0.4` with strictly bounded low-cardinality labels (`observability.prometheus_enabled` / `--prometheus`).
+- **Outbound Webhooks, Local Web UI (`--ui`), & Legacy Bridge:** See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) for configuration, scrape snippets, and verification headers.
 
 ---
 

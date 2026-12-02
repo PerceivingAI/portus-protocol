@@ -332,6 +332,7 @@ fn webhook_matches(wh: &WebhookConfig, evt: &SerializedDaemonEvent) -> bool {
     })
 }
 
+#[allow(clippy::too_many_lines)]
 async fn deliver_webhook_once(
     wh: WebhookConfig,
     node_did: String,
@@ -339,8 +340,12 @@ async fn deliver_webhook_once(
     event_name: &'static str,
     payload: Value,
     logger: Option<crate::logging::StructuredLogger>,
+    metrics: Option<Arc<crate::metrics::TransportMetrics>>,
 ) {
     if validate_outbound_url(&wh.url).is_err() {
+        if let Some(m) = &metrics {
+            m.inc_webhook_failed();
+        }
         if let Some(log) = logger {
             log.warn(
                 "webhook:blocked_ssrf",
@@ -350,9 +355,15 @@ async fn deliver_webhook_once(
         return;
     }
     let Ok(canonical_body) = canonicalize_json(&payload) else {
+        if let Some(m) = &metrics {
+            m.inc_webhook_failed();
+        }
         return;
     };
     let Ok(ed25519_sig) = sign_canonical_payload(&payload, &root_signing_key) else {
+        if let Some(m) = &metrics {
+            m.inc_webhook_failed();
+        }
         return;
     };
     let hmac_header = wh
@@ -371,6 +382,9 @@ async fn deliver_webhook_once(
         .timeout(timeout)
         .build()
     else {
+        if let Some(m) = &metrics {
+            m.inc_webhook_failed();
+        }
         return;
     };
 
@@ -389,8 +403,16 @@ async fn deliver_webhook_once(
             req = req.header("x-portus-signature-256", hmac_sig);
         }
         match req.send().await {
-            Ok(resp) if resp.status().is_success() => return,
+            Ok(resp) if resp.status().is_success() => {
+                if let Some(m) = &metrics {
+                    m.inc_webhook_ok();
+                }
+                return;
+            }
             Ok(resp) if resp.status().is_client_error() && resp.status() != reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                if let Some(m) = &metrics {
+                    m.inc_webhook_failed();
+                }
                 if let Some(log) = logger {
                     log.warn(
                         "webhook:rejected",
@@ -419,6 +441,9 @@ async fn deliver_webhook_once(
             }
         }
     }
+    if let Some(m) = &metrics {
+        m.inc_webhook_failed();
+    }
     if let Some(log) = logger {
         log.warn(
             "webhook:failed",
@@ -443,7 +468,14 @@ pub fn spawn_webhook_dispatcher(
     root_signing_key: SigningKey,
     webhooks: Vec<WebhookConfig>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    spawn_webhook_dispatcher_with_logger(daemon, node_did, root_signing_key, webhooks, None)
+    spawn_webhook_dispatcher_with_observability(
+        daemon,
+        node_did,
+        root_signing_key,
+        webhooks,
+        None,
+        None,
+    )
 }
 
 /// Spawns a non-blocking background webhook dispatcher with an optional `StructuredLogger`
@@ -455,6 +487,27 @@ pub fn spawn_webhook_dispatcher_with_logger(
     root_signing_key: SigningKey,
     webhooks: Vec<WebhookConfig>,
     logger: Option<crate::logging::StructuredLogger>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    spawn_webhook_dispatcher_with_observability(
+        daemon,
+        node_did,
+        root_signing_key,
+        webhooks,
+        logger,
+        None,
+    )
+}
+
+/// Spawns a non-blocking background webhook dispatcher with optional structured logging
+/// and atomic `TransportMetrics` counters for Prometheus exposition.
+#[must_use]
+pub fn spawn_webhook_dispatcher_with_observability(
+    daemon: &StateDaemon,
+    node_did: String,
+    root_signing_key: SigningKey,
+    webhooks: Vec<WebhookConfig>,
+    logger: Option<crate::logging::StructuredLogger>,
+    metrics: Option<Arc<crate::metrics::TransportMetrics>>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if webhooks.is_empty() {
         return None;
@@ -469,6 +522,9 @@ pub fn spawn_webhook_dispatcher_with_logger(
                     for wh in &webhooks {
                         if webhook_matches(wh, &serialized) {
                             let Ok(permit) = concurrency.clone().try_acquire_owned() else {
+                                if let Some(m) = &metrics {
+                                    m.inc_webhook_failed();
+                                }
                                 if let Some(log) = logger {
                                     log.warn(
                                         "webhook:concurrency_shed",
@@ -482,10 +538,17 @@ pub fn spawn_webhook_dispatcher_with_logger(
                             let key_clone = root_signing_key.clone();
                             let evt_name = serialized.event_name;
                             let payload = serialized.payload.clone();
+                            let metrics_clone = metrics.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
                                 deliver_webhook_once(
-                                    wh_clone, did_clone, key_clone, evt_name, payload, logger,
+                                    wh_clone,
+                                    did_clone,
+                                    key_clone,
+                                    evt_name,
+                                    payload,
+                                    logger,
+                                    metrics_clone,
                                 )
                                 .await;
                             });
