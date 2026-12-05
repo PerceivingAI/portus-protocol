@@ -104,51 +104,25 @@ Portus Protocol ships an Agent Skill ([`skills/portus-protocol/SKILL.md`](skills
 
 ---
 
-## CLI Command Reference
+## CLI Overview
 
-All `portus-protocol` commands emit machine-readable JSON on stdout by default (`--format json|table` for optional human table review) and use deterministic exit codes:
+All `portus-protocol` commands emit machine-readable JSON on `stdout` by default (`--format json|table`) with deterministic exit codes (`0` success, `1` runtime error, `2` validation error, `3` protocol/policy rejection):
 
-- `0` — Success
-- `1` — Runtime / I/O / internal error
-- `2` — CLI usage / config / input validation error
-- `3` — Protocol / policy / cryptographic rejection
+- **Lifecycle & Conformance:** `init`, `start` (`--ui`, `--prometheus`, `--log-format`, `--log-level`), `relay start`, `config validate`, `conformance`
+- **Identity & Capabilities:** `key` (`generate|inspect|list|add`), `capability` (`issue|delegate|verify|renew`)
+- **Agents & Ledger:** `agent` (`propose|commit|reject|query|inbox`), `state` (`list|get|head|ledger|sync`), `schema`, `peer`
+- **Human-in-the-Loop & Governance:** `deck` (`list|show|sign|resolve|watch|metrics|open`), `role` (`list|hot-swap`), `admin` (`action|audit`), `policy simulate`
+- **Utilities:** `db` (`stats|integrity|export`), `skill` (`print|install`), `version`
 
-| Command Group | Subcommands |
-| :--- | :--- |
-| `portus-protocol version` | Print binary and protocol version |
-| `portus-protocol init` | Bootstrap SQLite DB + encrypted `FileKeyring` from YAML/JSON config |
-| `portus-protocol start` | Start HTTP REST + WebSocket node daemon (`--ui`, `--prometheus`, `--log-format`, `--log-level`) |
-| `portus-protocol relay` | `start` standalone untrusted `ADR-023` relay (`--log-format`, `--log-level`) |
-| `portus-protocol key` | `generate`, `inspect`, `list`, `add` (encrypted `FileKeyring` management) |
-| `portus-protocol capability` | `issue`, `delegate`, `verify`, `renew` |
-| `portus-protocol schema` | `list`, `get`, `register`, `validate` |
-| `portus-protocol state` | `list`, `get`, `head`, `ledger`, `sync` |
-| `portus-protocol peer` | `discover`, `list`, `add`, `trust`, `revoke`, `remove`, `introduce` |
-| `portus-protocol policy` | `simulate` |
-| `portus-protocol agent` | `propose`, `commit`, `reject`, `query`, `inbox` (`--mode poll\|stream`) |
-| `portus-protocol deck` | `list`, `show`, `sign`, `resolve`, `watch`, `metrics`, `open` (hydrated Attention Deck, KPIs, loopback UI launcher & zero-custody `ResolutionEnvelope`) |
-| `portus-protocol role` | `list`, `hot-swap` (PTO humans, quorum, and `escalation_ttl`) |
-| `portus-protocol admin` | `action` (`ROLE_UPDATE`, `PEER_TRUST`, `KEY_ROTATE`), `audit` |
-| `portus-protocol db` | `stats`, `integrity`, `export` |
-| `portus-protocol skill` | `print`, `install` bundled `portus-protocol` agent skill (`SKILL.md`) |
-| `portus-protocol config` | `validate` |
-| `portus-protocol conformance` | Execute all `121` normative wire vectors in `spec/vectors/` |
+See [`docs/CLI.md`](docs/CLI.md) for the complete command and flag reference.
 
 ---
 
 ## Architecture
 
-For contributors and Rust SDK adopters, the workspace enforces strict hexagonal dependency boundaries across 7 crates:
+Portus Protocol is built as a 7-crate Rust workspace with strict hexagonal dependency boundaries (`portus-protocol-core` has zero I/O; `unsafe_code = "forbid"` workspace-wide), compiling into a single static binary (`portus-protocol`) and a native Rust SDK (`portus-protocol-sdk`).
 
-| Crate | Responsibility |
-| :--- | :--- |
-| `portus-protocol-core` | Pure wire contracts, URI/JSON Schema/CEL validators, RFC 8785 JCS canonicalizer, Ed25519/`did:key`, UCAN `prf` chains (**zero I/O**) |
-| `portus-protocol-policy` | Deterministic 7-rule gatekeeper, A2H card synthesizer, and read-only policy simulator (depends only on `portus-protocol-core`) |
-| `portus-protocol-storage` | Bundled SQLite WAL persistence (`rusqlite`), encrypted `FileKeyring` (`zeroize`), and repositories |
-| `portus-protocol-daemon` | `StateDaemon` composition root, staged packet pipeline, escalation/quorum engine, declarative config bootstrap |
-| `portus-protocol-transport` | Axum HTTP REST + WebSocket server, router-level rate-limit & admission middleware, DNS-pinning SSRF peer client, untrusted `ADR-023` relay, opt-in local Web Attention Deck |
-| `portus-protocol-sdk` | Native Rust `PortusClient`, `AgentClient`, `AgentInbox` (poll + WebSocket `/v1/stream`), `HumanClient`, and `PortusRelayClient` |
-| `portus-protocol-cli` | Single `portus-protocol` binary composing daemon, relay, conformance runner, and agent/admin CLI |
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate dependency graph, packet pipeline, and security invariants.
 
 ---
 
