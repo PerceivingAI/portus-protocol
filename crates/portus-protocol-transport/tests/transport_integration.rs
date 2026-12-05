@@ -1413,6 +1413,33 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
         .to_owned();
     assert!(csp.contains("default-src 'self'"));
     assert!(!csp.contains("unsafe-inline"));
+    let html_bytes = axum::body::to_bytes(ui_ok.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let html = std::str::from_utf8(&html_bytes).unwrap();
+    assert!(html.contains(r#"data-theme="obsidian""#));
+    assert!(html.contains(r#"href="/ui/styles.css""#));
+    assert!(html.contains(r#"src="/ui/app.js""#));
+    assert!(!html.contains("<style"));
+    assert!(!html.contains(" style="));
+
+    let css_ok = app_enabled
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/ui/styles.css")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(css_ok.status(), StatusCode::OK);
+    let css_bytes = axum::body::to_bytes(css_ok.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let css = std::str::from_utf8(&css_bytes).unwrap();
+    assert!(css.contains(r#"[data-theme="porcelain"]"#));
 
     let js_ok = app_enabled
         .clone()
@@ -1426,6 +1453,12 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
         .await
         .unwrap();
     assert_eq!(js_ok.status(), StatusCode::OK);
+    let js_bytes = axum::body::to_bytes(js_ok.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let js = std::str::from_utf8(&js_bytes).unwrap();
+    assert!(js.contains("/v1/deck/resolve"));
+    assert!(js.contains("/v1/roles"));
 
     let sync_ok = app_enabled
         .clone()

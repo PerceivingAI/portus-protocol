@@ -134,9 +134,10 @@ Every delivery is canonicalized (RFC 8785 JCS) and signed:
 
 ### Local Web Attention Deck (`ui.enabled` / `--ui`)
 - Disabled by default; strictly **loopback-only** (`127.0.0.1` / `::1` — non-loopback binds are rejected with exit code `2`).
-- Serves a zero-CDN, self-hosted review UI at `/` and `/deck` with strict CSP (`default-src 'self'; frame-ancestors 'none'`).
-- Supports zero-custody Ed25519 `ResolutionEnvelope` signing in-browser (WebCrypto) or copy-paste CLI commands for `portus-protocol deck sign`.
-- Browser WebSocket `/v1/stream` connections authenticate via a first-frame `{ "type": "auth", "token": "<ucan>" }` handshake within 5 seconds.
+- Serves a zero-CDN, self-hosted split-pane triage UI at `/` and `/deck` with strict CSP (`default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'`).
+- Includes Dark (`Obsidian`) / Light (`Porcelain`) theme toggle, urgency & status filtering (`All`, `Critical`, `Next break`, `Digest`, `Waiting`, `History`), `Ctrl K` search, Role Health warnings popover (`GET /v1/roles`), quorum signer/lock visibility, and touch-friendly portrait tablet drill-down.
+- Supports zero-custody Ed25519 `ResolutionEnvelope` signing locally in-browser (WebCrypto, strictly in-memory) or shell-quoted CLI commands (`portus-protocol deck sign` + `deck resolve`) when no browser signer key is loaded.
+- Browser WebSocket `/v1/stream` connections authenticate via a first-frame `{ "type": "auth", "token": "<ucan>" }` handshake within 5 seconds and auto-refresh on tab wake-up.
 
 ### External Legacy Bridge (`/v1/bridge/status`, `/v1/bridge/sync`)
 - Disabled by default (`bridge.email_enabled: false`).
