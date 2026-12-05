@@ -52,7 +52,7 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bin_name: portus-protocol.exe
-            archive: portus-protocol-x86_64-pc-windows-msvc.zip
+            archive: portus-protocol-x86_64-pc-windows-msvc.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -75,12 +75,12 @@ jobs:
           mkdir -p dist
           tar -czf "dist/${{ matrix.archive }}" -C "target/${{ matrix.target }}/release" "${{ matrix.bin_name }}"
           sha256sum "dist/${{ matrix.archive }}" > "dist/${{ matrix.archive }}.sha256"
-      - name: Package archive (Windows)
+      - name: Package binary (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" -DestinationPath "dist/${{ matrix.archive }}"
+          Copy-Item -Path "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" -Destination "dist/${{ matrix.archive }}"
           $hash = (Get-FileHash -Algorithm SHA256 "dist/${{ matrix.archive }}").Hash.ToLower()
           "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "dist/${{ matrix.archive }}.sha256"
       - uses: actions/upload-artifact@v7
