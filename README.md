@@ -35,12 +35,12 @@ See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) for configuration examples, P
 
 ### 1. Install `portus-protocol`
 
-- **Windows (MSI Installer — recommended):** Download and run `portus-protocol-x86_64-pc-windows-msvc.msi` from [GitHub Releases](https://github.com/PerceivingAI/portus-protocol/releases) (per-user install, no admin required, automatically adds `portus-protocol` to `PATH`).
-- **Windows (PowerShell one-liner):**
+- **Windows (MSI Installer — recommended):** Download and run `portus-protocol-x86_64-pc-windows-msvc.msi` from [GitHub Releases](https://github.com/PerceivingAI/portus-protocol/releases) (per-user install, no admin required, adds `portus-protocol` to `PATH`, and installs the bundled agent skill; pass `INSTALL_SKILL=0` to skip).
+- **Windows (PowerShell one-liner — installs binary + agent skill; set `PORTUS_NO_SKILL=1` to skip skill):**
   ```powershell
   irm https://raw.githubusercontent.com/PerceivingAI/portus-protocol/main/scripts/install.ps1 | iex
   ```
-- **macOS / Linux (one-liner):**
+- **macOS / Linux (one-liner — installs binary + agent skill; set `PORTUS_NO_SKILL=1` to skip skill):**
   ```bash
   curl -fsSL https://raw.githubusercontent.com/PerceivingAI/portus-protocol/main/scripts/install.sh | sh
   ```

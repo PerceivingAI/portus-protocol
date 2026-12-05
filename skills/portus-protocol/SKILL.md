@@ -16,6 +16,7 @@ Use this skill whenever interacting with a Portus Protocol `v0.1.0` node, relay,
   - `2` — Usage / config / input validation error
   - `3` — Protocol / policy / cryptographic rejection (e.g., capability denied, signature invalid, conflict)
 - **Passphrases & secrets:** Prefer passing `PORTUS_KEYRING_PASSPHRASE` via environment variable rather than `--passphrase` in shell history. Never log or commit private keys (`*_seed_hex`), keyring files, or bearer tokens.
+- **Post-quantum cryptography:** All signatures and `did:key` identities use ML-DSA-65 (FIPS 204, multicodec `0x1211`, 32-byte deterministic seeds); outbound TLS prefers hybrid `X25519MLKEM768` via `rustls` + `aws-lc-rs`.
 - **Zero-LLM Gatekeeper:** All policy decisions are deterministic. If a packet breaches role policy (spend cap, hop limit, namespace, external commit, or CEL rule), the daemon escalates it for human-signed `ResolutionEnvelope` approval rather than executing it autonomously.
 
 ## Quick Workflows

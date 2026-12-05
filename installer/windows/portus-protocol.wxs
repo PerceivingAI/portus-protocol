@@ -51,5 +51,22 @@
     <Feature Id="MainFeature" Title="Portus Protocol CLI &amp; Daemon" Level="1">
       <ComponentRef Id="PortusBinaryComponent" />
     </Feature>
+
+    <Property Id="INSTALL_SKILL" Value="1" />
+
+    <CustomAction
+      Id="InstallAgentSkill"
+      FileRef="PortusProtocolExe"
+      ExeCommand="skill install"
+      Execute="deferred"
+      Impersonate="yes"
+      Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom
+        Action="InstallAgentSkill"
+        After="InstallFiles"
+        Condition='INSTALL_SKILL="1" AND NOT REMOVE~="ALL"' />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

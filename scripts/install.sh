@@ -76,6 +76,11 @@ echo ""
 echo "Installed portus-protocol to ${INSTALL_DIR}/portus-protocol"
 "${INSTALL_DIR}/portus-protocol" version
 
+if [ "${PORTUS_NO_SKILL:-0}" != "1" ]; then
+  echo "Installing bundled agent skill (set PORTUS_NO_SKILL=1 to skip) ..."
+  "${INSTALL_DIR}/portus-protocol" skill install || true
+fi
+
 case ":$PATH:" in
   *":${INSTALL_DIR}:"*) ;;
   *)

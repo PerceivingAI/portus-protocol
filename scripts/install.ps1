@@ -8,7 +8,8 @@
 #>
 param(
   [string]$Version = $env:PORTUS_VERSION,
-  [string]$InstallDir = $(if ($env:PORTUS_INSTALL_DIR) { $env:PORTUS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\Portus Protocol" })
+  [string]$InstallDir = $(if ($env:PORTUS_INSTALL_DIR) { $env:PORTUS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\Portus Protocol" }),
+  [switch]$NoSkill
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,6 +66,12 @@ try {
   Write-Host ""
   Write-Host "Installed portus-protocol to $DestBin"
   & $DestBin version
+
+  if (-not $NoSkill -and $env:PORTUS_NO_SKILL -ne "1") {
+    Write-Host "Installing bundled agent skill (set PORTUS_NO_SKILL=1 to skip) ..."
+    & $DestBin skill install
+  }
+
   Write-Host "Open a new terminal (or run directly in this session): portus-protocol --help"
 } finally {
   Remove-Item -Recurse -Force $TmpDir -ErrorAction SilentlyContinue
