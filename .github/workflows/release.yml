@@ -85,7 +85,7 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 "dist/${{ matrix.archive }}").Hash.ToLower()
           "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "dist/${{ matrix.archive }}.sha256"
 
-          dotnet tool install --global wix
+          dotnet tool install --global wix --version 5.0.2
           $ver = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.0" }
           $msi = "portus-protocol-${{ matrix.target }}.msi"
           wix build installer/windows/portus-protocol.wxs `
