@@ -35,7 +35,15 @@ See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) for configuration examples, P
 
 ### 1. Install `portus-protocol`
 
-- **Prebuilt static binary (Linux, macOS, Windows):** Download the latest archive from [GitHub Releases](https://github.com/PerceivingAI/portus-protocol/releases).
+- **Windows (MSI Installer — recommended):** Download and run `portus-protocol-x86_64-pc-windows-msvc.msi` from [GitHub Releases](https://github.com/PerceivingAI/portus-protocol/releases) (per-user install, no admin required, automatically adds `portus-protocol` to `PATH`).
+- **Windows (PowerShell one-liner):**
+  ```powershell
+  irm https://raw.githubusercontent.com/PerceivingAI/portus-protocol/main/scripts/install.ps1 | iex
+  ```
+- **macOS / Linux (one-liner):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/PerceivingAI/portus-protocol/main/scripts/install.sh | sh
+  ```
 - **Or build / install from source:**
   ```bash
   # Build release binary
