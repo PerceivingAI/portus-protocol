@@ -454,6 +454,15 @@ impl PortusClient {
             .await
     }
 
+    /// Fetches Attention Deck autonomy KPIs and escalation metrics (`GET /v1/metrics/attention`).
+    ///
+    /// # Errors
+    /// Returns `SdkError` on HTTP or auth failure.
+    pub async fn attention_metrics(&self) -> Result<Value, SdkError> {
+        self.request_json(Method::GET, "/v1/metrics/attention", None)
+            .await
+    }
+
     /// Hot-swaps role humans/quorum/TTL via a signed `ROLE_UPDATE` `AdminAction`
     /// (`PUT /v1/roles/<role_uri>/humans`).
     ///

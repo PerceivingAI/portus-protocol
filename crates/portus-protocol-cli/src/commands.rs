@@ -289,6 +289,21 @@ pub(crate) enum DeckAction {
         #[arg(long, default_value_t = false)]
         once: bool,
     },
+    /// Fetch Attention Deck autonomy KPIs and escalation metrics (`GET /v1/metrics/attention`).
+    Metrics {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        #[arg(long)]
+        token: Option<String>,
+    },
+    /// Open the loopback Web Attention Deck (`/deck`) in the default OS browser.
+    Open {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        url: String,
+        /// Validate and print the loopback `/deck` URL without launching a browser.
+        #[arg(long, default_value_t = false)]
+        print_only: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1378,7 +1393,98 @@ pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFail
             )
             .await
         }
+        DeckAction::Metrics { url, token } => {
+            let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
+            client
+                .attention_metrics()
+                .await
+                .map_err(CliFailure::from_sdk)
+        }
+        DeckAction::Open { url, print_only } => {
+            let deck_url = validate_loopback_deck_url(&url)?;
+            if !print_only {
+                launch_loopback_browser(&deck_url)?;
+            }
+            Ok(json!({
+                "ok": true,
+                "url": deck_url,
+                "launched": !print_only,
+            }))
+        }
     }
+}
+
+fn validate_loopback_deck_url(raw: &str) -> Result<String, CliFailure> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let rest = trimmed.strip_prefix("http://").ok_or_else(|| {
+        CliFailure::validation(
+            "Refusing to open non-http URL. Local Attention Deck requires loopback http://127.0.0.1, http://localhost, or http://[::1].",
+        )
+    })?;
+    let authority = rest.strip_suffix("/deck").unwrap_or(rest);
+    if authority.contains('/') || authority.contains('?') || authority.contains('#') {
+        return Err(CliFailure::validation(format!(
+            "Invalid Attention Deck URL '{raw}'. Expected http://<loopback>[:<port>]."
+        )));
+    }
+    let (host, port_opt) = if let Some(after_bracket) = authority.strip_prefix("[::1]") {
+        let port = match after_bracket {
+            "" => None,
+            p => Some(p.strip_prefix(':').ok_or_else(|| {
+                CliFailure::validation(format!("Invalid IPv6 loopback URL '{raw}'."))
+            })?),
+        };
+        ("[::1]", port)
+    } else if let Some((h, p)) = authority.split_once(':') {
+        (h, Some(p))
+    } else {
+        (authority, None)
+    };
+    if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+        return Err(CliFailure::validation(format!(
+            "Refusing to open non-loopback host '{host}'. Local Attention Deck is strictly loopback-only."
+        )));
+    }
+    if let Some(p) = port_opt {
+        let parsed: u16 = p.parse().map_err(|_| {
+            CliFailure::validation(format!("Invalid port '{p}' in Attention Deck URL."))
+        })?;
+        if parsed == 0 {
+            return Err(CliFailure::validation(
+                "Port 0 is not a valid Attention Deck port.",
+            ));
+        }
+        Ok(format!("http://{host}:{parsed}/deck"))
+    } else {
+        Ok(format!("http://{host}/deck"))
+    }
+}
+
+fn launch_loopback_browser(deck_url: &str) -> Result<(), CliFailure> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", deck_url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(deck_url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(deck_url);
+        c
+    };
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| CliFailure::runtime(format!("Failed to launch browser for '{deck_url}': {e}")))?;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -2009,5 +2115,30 @@ pub(crate) async fn run_admin_action(action: AdminCliAction) -> Result<Value, Cl
                 .await
                 .map_err(CliFailure::from_sdk)
         }
+    }
+}
+
+#[cfg(test)]
+mod deck_open_tests {
+    use super::validate_loopback_deck_url;
+
+    #[test]
+    fn loopback_deck_url_validation_allows_local_and_rejects_external_or_injection() {
+        assert_eq!(
+            validate_loopback_deck_url("http://127.0.0.1:8787").ok().as_deref(),
+            Some("http://127.0.0.1:8787/deck")
+        );
+        assert_eq!(
+            validate_loopback_deck_url("http://localhost:4110/deck/").ok().as_deref(),
+            Some("http://localhost:4110/deck")
+        );
+        assert_eq!(
+            validate_loopback_deck_url("http://[::1]:8787").ok().as_deref(),
+            Some("http://[::1]:8787/deck")
+        );
+        assert!(validate_loopback_deck_url("https://example.com").is_err());
+        assert!(validate_loopback_deck_url("http://192.168.1.5:8787").is_err());
+        assert!(validate_loopback_deck_url("http://127.0.0.1:8787&calc").is_err());
+        assert!(validate_loopback_deck_url("file:///etc/passwd").is_err());
     }
 }

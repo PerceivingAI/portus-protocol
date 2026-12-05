@@ -113,6 +113,8 @@ portus-protocol deck show --url http://127.0.0.1:8787 --token <TOKEN> state://or
 portus-protocol deck sign --state-uri state://org/invoices/inv_1 --action-id APPROVE_ONCE --keyring portus.keyring.json --key-id owner_human --out env.json
 portus-protocol deck resolve --url http://127.0.0.1:8787 --token <TOKEN> --envelope-file env.json
 portus-protocol deck watch --url http://127.0.0.1:8787 --token <TOKEN> --keyring portus.keyring.json --key-id owner_human [--once]
+portus-protocol deck metrics --url http://127.0.0.1:8787 --token <TOKEN>
+portus-protocol deck open --url http://127.0.0.1:8787 [--print-only]
 
 # Role PTO hot-swap & signed admin actions / audit
 portus-protocol role list --url http://127.0.0.1:8787 --token <TOKEN>
