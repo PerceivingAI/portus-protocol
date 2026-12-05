@@ -122,7 +122,7 @@ See [`docs/CLI.md`](docs/CLI.md) for the complete command and flag reference.
 
 Portus Protocol is built as a 7-crate Rust workspace with strict hexagonal dependency boundaries (`portus-protocol-core` has zero I/O; `unsafe_code = "forbid"` workspace-wide), compiling into a single static binary (`portus-protocol`) and a native Rust SDK (`portus-protocol-sdk`).
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate dependency graph, packet pipeline, and security invariants.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate dependency graph, packet pipeline, and security invariants, and [`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) for the full post-quantum cryptographic bill of materials (ML-DSA-65, `X25519MLKEM768` TLS, zero-custody keyring, and algorithm policy).
 
 ---
 

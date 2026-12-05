@@ -59,7 +59,7 @@ Dependency direction flows strictly inward toward `portus-protocol-core`:
 
 ## 3. Security & Engineering Invariants
 
-- **Post-quantum cryptography & strict algorithm policy:** All signatures and `did:key` identities use **ML-DSA-65 (FIPS 204)** (`SignatureAlgorithm::MlDsa65`, multicodec `0x1211`, 1,952-byte public keys, 3,309-byte signatures, 32-byte deterministic seeds) with zero legacy downgrade paths. Outbound TLS uses `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`X25519MLKEM768`). At-rest keyring encryption uses AES-256-GCM + `scrypt`.
+- **Post-quantum cryptography & strict algorithm policy:** All signatures and `did:key` identities use **ML-DSA-65 (FIPS 204)** (`SignatureAlgorithm::MlDsa65`, multicodec `0x1211`, 1,952-byte public keys, 3,309-byte signatures, 32-byte deterministic seeds) with zero legacy downgrade paths. Outbound TLS uses `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`X25519MLKEM768`). At-rest keyring encryption uses AES-256-GCM + `scrypt`. See [`docs/CRYPTOGRAPHY.md`](CRYPTOGRAPHY.md) for the full cryptographic bill of materials.
 - **Memory safety:** `unsafe_code = "forbid"` enforced workspace-wide via `[workspace.lints.rust]`.
 - **Strict lints:** Clippy `pedantic`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, and `dbg_macro` denied with `-D warnings`.
 - **Secret hygiene:** Private keys, keyring passphrases, and bearer tokens are wrapped in `zeroize::Zeroizing`; structured operational logs recursively redact sensitive keys.
