@@ -210,6 +210,9 @@ pub(crate) enum DeckAction {
         role_uri: Option<String>,
         #[arg(long)]
         urgency: Option<String>,
+        /// Free-text multi-term AND search across URIs, roles, schemas, status, headlines, breach reasons, signer DIDs, and payload fields.
+        #[arg(short = 'q', long)]
+        query: Option<String>,
     },
     /// Show a single hydrated Attention Deck card (`GET /v1/deck/<state_uri>`).
     Show {
@@ -1189,6 +1192,68 @@ fn parse_admin_action_kind(raw: &str) -> Result<AdminActionKind, CliFailure> {
 }
 
 #[allow(clippy::too_many_lines)]
+pub(crate) fn filter_items_by_query(
+    mut response: Value,
+    array_key: &str,
+    query: Option<&str>,
+) -> Value {
+    let terms: Vec<String> = query
+        .map(|q| {
+            q.split_whitespace()
+                .map(str::to_lowercase)
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if terms.is_empty() {
+        return response;
+    }
+    if let Some(items) = response.get_mut(array_key).and_then(Value::as_array_mut) {
+        items.retain(|item| item_matches_query(item, &terms));
+    }
+    response
+}
+
+fn item_matches_query(item: &Value, terms: &[String]) -> bool {
+    let mut parts: Vec<String> = Vec::new();
+    for field in ["state_uri", "owner_role_uri", "schema_uri", "status"] {
+        if let Some(s) = item.get(field).and_then(Value::as_str) {
+            parts.push(s.to_owned());
+        }
+    }
+    if let Some(a2h) = item.get("a2h_presentation") {
+        for field in ["headline", "summary"] {
+            if let Some(s) = a2h.get(field).and_then(Value::as_str) {
+                parts.push(s.to_owned());
+            }
+        }
+    }
+    if let Some(reasons) = item.get("breach_reasons").and_then(Value::as_array) {
+        for r in reasons {
+            if let Some(s) = r.as_str() {
+                parts.push(s.to_owned());
+            }
+        }
+    }
+    if let Some(dids) = item
+        .get("quorum")
+        .and_then(|q| q.get("approved_by_dids"))
+        .and_then(Value::as_array)
+    {
+        for d in dids {
+            if let Some(s) = d.as_str() {
+                parts.push(s.to_owned());
+            }
+        }
+    }
+    if let Some(mat) = item.get("materialized_state") {
+        parts.push(mat.to_string());
+    }
+    let hay = parts.join(" ").to_lowercase();
+    terms.iter().all(|t| hay.contains(t))
+}
+
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFailure> {
     match action {
         DeckAction::List {
@@ -1198,9 +1263,10 @@ pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFail
             intermediary_agent_did,
             role_uri,
             urgency,
+            query,
         } => {
             let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
-            client
+            let res = client
                 .get_deck_filtered(
                     human_did.as_deref(),
                     intermediary_agent_did.as_deref(),
@@ -1208,7 +1274,8 @@ pub(crate) async fn run_deck_action(action: DeckAction) -> Result<Value, CliFail
                     urgency.as_deref(),
                 )
                 .await
-                .map_err(CliFailure::from_sdk)
+                .map_err(CliFailure::from_sdk)?;
+            Ok(filter_items_by_query(res, "cards", query.as_deref()))
         }
         DeckAction::Show {
             url,
@@ -2120,7 +2187,9 @@ pub(crate) async fn run_admin_action(action: AdminCliAction) -> Result<Value, Cl
 
 #[cfg(test)]
 mod deck_open_tests {
-    use super::validate_loopback_deck_url;
+    use serde_json::json;
+
+    use super::{filter_items_by_query, validate_loopback_deck_url};
 
     #[test]
     fn loopback_deck_url_validation_allows_local_and_rejects_external_or_injection() {
@@ -2140,5 +2209,44 @@ mod deck_open_tests {
         assert!(validate_loopback_deck_url("http://192.168.1.5:8787").is_err());
         assert!(validate_loopback_deck_url("http://127.0.0.1:8787&calc").is_err());
         assert!(validate_loopback_deck_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn cli_query_filter_supports_multi_term_and_across_all_card_fields() {
+        let payload = json!({
+            "cards": [
+                {
+                    "state_uri": "state://acme/invoices/inv_1",
+                    "owner_role_uri": "role://acme/accounts-payable",
+                    "schema_uri": "schema://core/financial-commitment/v1",
+                    "status": "ESCALATED",
+                    "a2h_presentation": {
+                        "headline": "Approve Vendor Invoice",
+                        "summary": "Exceeds autonomous spend cap"
+                    },
+                    "breach_reasons": ["max_autonomous_spend_usd (1000)"],
+                    "quorum": { "approved_by_dids": ["did:key:z5FbAlice"] },
+                    "materialized_state": { "amount_usd": 5200, "counterparty_org": "Northwind" }
+                },
+                {
+                    "state_uri": "state://acme/schedules/cal_2",
+                    "owner_role_uri": "role://acme/ops",
+                    "schema_uri": "schema://core/schedule-slot/v1",
+                    "status": "ESCALATED",
+                    "materialized_state": { "shift_minutes": 45 }
+                }
+            ]
+        });
+
+        let matched = filter_items_by_query(payload.clone(), "cards", Some("northwind 5200 z5fbalice"));
+        assert_eq!(matched["cards"].as_array().map(Vec::len), Some(1));
+        assert_eq!(matched["cards"][0]["state_uri"], "state://acme/invoices/inv_1");
+
+        let by_schema = filter_items_by_query(payload.clone(), "cards", Some("schedule-slot 45"));
+        assert_eq!(by_schema["cards"].as_array().map(Vec::len), Some(1));
+        assert_eq!(by_schema["cards"][0]["state_uri"], "state://acme/schedules/cal_2");
+
+        let empty = filter_items_by_query(payload, "cards", Some("   "));
+        assert_eq!(empty["cards"].as_array().map(Vec::len), Some(2));
     }
 }

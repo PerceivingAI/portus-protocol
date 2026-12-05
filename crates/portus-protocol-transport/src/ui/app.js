@@ -121,7 +121,28 @@
     return 4;
   }
 
+  function queryTerms() {
+    return query ? query.split(/\s+/).filter(Boolean) : [];
+  }
+
+  function matchesQuery(c, terms) {
+    if (!terms.length) return true;
+    const hay = [
+      c.state_uri,
+      c.owner_role_uri,
+      c.schema_uri,
+      c.status,
+      c.a2h_presentation && c.a2h_presentation.headline,
+      c.a2h_presentation && c.a2h_presentation.summary,
+      ...(c.breach_reasons || []),
+      ...((c.quorum && c.quorum.approved_by_dids) || []),
+      JSON.stringify(c.materialized_state || {})
+    ].join(" ").toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  }
+
   function visible() {
+    const terms = queryTerms();
     return allItems()
       .filter((c) => {
         const cat = cardCategory(c);
@@ -130,12 +151,7 @@
           activeFilter === "history" ? cat === "history" :
           cat === activeFilter;
         if (!matchTab) return false;
-        if (!query) return true;
-        const hay = [
-          c.state_uri, c.owner_role_uri, c.a2h_presentation && c.a2h_presentation.headline,
-          ...(c.breach_reasons || []), JSON.stringify(c.materialized_state || {})
-        ].join(" ").toLowerCase();
-        return hay.includes(query);
+        return matchesQuery(c, terms);
       })
       .sort((a, b) => {
         const ra = urgencyRank(a);
@@ -187,8 +203,14 @@
     if (!list.some((c) => c.state_uri === selectedUri)) {
       selectedUri = list.length > 0 ? list[0].state_uri : null;
     }
-    const active = deckCards;
-    $("queue-count").textContent = active.length + " pending";
+    const terms = queryTerms();
+    const active = deckCards.filter((c) => matchesQuery(c, terms));
+    const matchedHistory = historyItems.filter((c) => matchesQuery(c, terms));
+    $("queue-count").textContent = terms.length
+      ? (active.length + matchedHistory.length) + " matched"
+      : deckCards.length + " pending";
+    $("search-clear").hidden = !query;
+    $("shortcut").hidden = Boolean(query);
     $("signer-status-label").innerHTML = $("bearer-token").value.trim()
       ? 'Connection · <span class="ok">Auth</span>'
       : "Connection";
@@ -199,11 +221,18 @@
       ["next", "Next break", active.filter((c) => cardCategory(c) === "next").length],
       ["digest", "Digest", active.filter((c) => cardCategory(c) === "digest").length],
       ["waiting", "Waiting", active.filter((c) => cardCategory(c) === "waiting").length],
-      ["history", "History", historyItems.length]
+      ["history", "History", matchedHistory.length]
     ];
     $("overview").innerHTML = tabs.map(([id, label, count]) =>
       `<button class="metric" type="button" data-filter="${id}" aria-pressed="${activeFilter === id}">${label} <strong>${count}</strong></button>`
     ).join("");
+
+    const otherMatches = terms.length ? (active.length + matchedHistory.length) - list.length : 0;
+    const emptyQueueMsg = terms.length
+      ? (otherMatches > 0
+          ? `No matches in this tab — ${otherMatches} match${otherMatches === 1 ? "" : "es"} in other tabs above.`
+          : `No requests match “${esc(query)}”.`)
+      : "Attention Deck is clear — no matching requests.";
 
     $("queue").innerHTML = list.length ? list.map((c) => {
       const cat = cardCategory(c);
@@ -226,7 +255,7 @@
             <span>${esc(ttl)}</span>
           </span>
         </button>`;
-    }).join("") : '<div class="empty-queue">Attention Deck is clear — no matching requests.</div>';
+    }).join("") : `<div class="empty-queue">${emptyQueueMsg}</div>`;
 
     const idx = list.findIndex((c) => c.state_uri === selectedUri);
     renderDetail(idx >= 0 ? list[idx] : null, idx, list.length);
@@ -498,6 +527,13 @@
     query = e.target.value.trim().toLowerCase();
     render();
   });
+  $("search-clear").addEventListener("click", (e) => {
+    e.preventDefault();
+    $("search").value = "";
+    query = "";
+    render();
+    $("search").focus();
+  });
   $("floating-stepper").addEventListener("click", (e) => {
     const stepBtn = e.target.closest("[data-step]");
     if (stepBtn && !stepBtn.disabled) stepSelection(Number(stepBtn.dataset.step));
@@ -586,6 +622,16 @@
       return;
     }
     if (e.key === "Escape") {
+      if (document.activeElement === $("search") && query) {
+        $("search").value = "";
+        query = "";
+        render();
+        return;
+      }
+      if (document.activeElement === $("search")) {
+        $("search").blur();
+        return;
+      }
       $("layout").classList.remove("detail-open");
       return;
     }

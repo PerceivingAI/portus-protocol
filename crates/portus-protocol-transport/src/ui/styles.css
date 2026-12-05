@@ -233,6 +233,21 @@ svg.icon {
 .search input { min-width: 0; width: 100%; background: none; border: 0; color: var(--text); outline: none; }
 .search input:focus-visible { outline: none; }
 .search input::placeholder { color: var(--dim); }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--muted);
+  flex: none;
+}
+.search-clear:hover { background: var(--hover); color: var(--text); }
+.search-clear[hidden] { display: none; }
 kbd {
   white-space: nowrap;
   border-radius: 4px;

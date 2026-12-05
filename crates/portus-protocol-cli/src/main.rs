@@ -342,6 +342,9 @@ enum StateAction {
         token: Option<String>,
         #[arg(long)]
         status: Option<String>,
+        /// Free-text multi-term AND search across URIs, roles, schemas, status, and materialized state fields.
+        #[arg(short = 'q', long)]
+        query: Option<String>,
     },
     /// Fetch a state object by URI.
     Get {
@@ -1044,12 +1047,22 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
             } => commands::run_schema_validate(&schema_uri, &file, db.as_deref()),
         },
         Commands::State { action } => match action {
-            StateAction::List { url, token, status } => {
+            StateAction::List {
+                url,
+                token,
+                status,
+                query,
+            } => {
                 let client = PortusClient::new(&url, token).map_err(CliFailure::from_sdk)?;
-                client
+                let res = client
                     .list_states(status.as_deref())
                     .await
-                    .map_err(CliFailure::from_sdk)
+                    .map_err(CliFailure::from_sdk)?;
+                Ok(commands::filter_items_by_query(
+                    res,
+                    "states",
+                    query.as_deref(),
+                ))
             }
             StateAction::Get {
                 url,

@@ -109,7 +109,7 @@ portus-protocol agent inbox --url http://127.0.0.1:8787 --token <TOKEN> --mode p
 portus-protocol agent inbox --url http://127.0.0.1:8787 --token <TOKEN> --mode stream --limit 5
 
 # Attention Deck inspection & zero-custody human resolution
-portus-protocol deck list --url http://127.0.0.1:8787 --token <TOKEN> [--human-did <DID>] [--role-uri <ROLE>] [--urgency CRITICAL_INTERRUPT]
+portus-protocol deck list --url http://127.0.0.1:8787 --token <TOKEN> [--human-did <DID>] [--role-uri <ROLE>] [--urgency CRITICAL_INTERRUPT] [-q "acme 5000"]
 portus-protocol deck show --url http://127.0.0.1:8787 --token <TOKEN> state://org/invoices/inv_1
 portus-protocol deck sign --state-uri state://org/invoices/inv_1 --action-id APPROVE_ONCE --keyring portus.keyring.json --key-id owner_human --out env.json
 portus-protocol deck resolve --url http://127.0.0.1:8787 --token <TOKEN> --envelope-file env.json
@@ -126,7 +126,7 @@ portus-protocol admin audit --url http://127.0.0.1:8787 --token <TOKEN> --limit 
 
 ### 5. Query State, Ledgers & Pull-Sync from Peers
 ```bash
-portus-protocol state list   --url http://127.0.0.1:8787 --token <TOKEN> [--status ESCALATED]
+portus-protocol state list   --url http://127.0.0.1:8787 --token <TOKEN> [--status ESCALATED] [-q "invoice"]
 portus-protocol state get    --url http://127.0.0.1:8787 --token <TOKEN> state://org/invoices/inv_1
 portus-protocol state head   --url http://127.0.0.1:8787 state://org/invoices/inv_1
 portus-protocol state ledger --url http://127.0.0.1:8787 state://org/invoices/inv_1

@@ -54,7 +54,7 @@
 | `portus-protocol agent reject` | Sign and submit a `REJECT` `IntentPacket` |
 | `portus-protocol agent query` | Sign and submit a `QUERY` `IntentPacket` |
 | `portus-protocol agent inbox --mode poll\|stream` | Poll pending states or stream live events over WebSocket `/v1/stream` |
-| `portus-protocol state list [--status <STATUS>]` | List state objects (`NEGOTIATING`, `ESCALATED`, `COMMITTED`, `REJECTED`) |
+| `portus-protocol state list [--status <STATUS>] [-q|--query <TEXT>]` | List and search state objects (`NEGOTIATING`, `ESCALATED`, `COMMITTED`, `REJECTED`) |
 | `portus-protocol state get <state_uri>` | Fetch a single materialized state object |
 | `portus-protocol state head <state_uri>` | Fetch the current head packet ID and state version |
 | `portus-protocol state ledger <state_uri>` | Fetch the full signed packet ledger history |
@@ -66,7 +66,7 @@
 
 | Command | Purpose |
 | :--- | :--- |
-| `portus-protocol deck list` | List hydrated escalated cards (`--human-did`, `--role-uri`, `--urgency`) |
+| `portus-protocol deck list` | List and search hydrated escalated cards (`--human-did`, `--role-uri`, `--urgency`, `-q`/`--query`) |
 | `portus-protocol deck show <state_uri>` | Inspect a single hydrated Attention Deck card |
 | `portus-protocol deck sign` | Offline-sign a zero-custody `ResolutionEnvelope` using `--keyring` + `--key-id` (or `--human-seed-hex`) |
 | `portus-protocol deck resolve` | Submit a signed `ResolutionEnvelope` (`--envelope-file` or inline signing flags) to `POST /v1/deck/resolve` |
