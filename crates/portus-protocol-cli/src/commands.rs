@@ -706,7 +706,7 @@ pub(crate) fn run_peer_add(
     let rec = PeerTrustRecord {
         peer_did: peer_did.to_owned(),
         org_namespace: org_namespace.to_owned(),
-        root_public_key: hex::encode(pk_bytes),
+        root_public_key: hex::encode(pk_bytes.as_slice()),
         role_uris,
         endpoint,
         status: parsed_status,
@@ -1137,7 +1137,7 @@ fn resolve_signing_identity(
     key_id: Option<String>,
     passphrase: Option<String>,
     seed_flag_name: &str,
-) -> Result<(String, ed25519_dalek::SigningKey), CliFailure> {
+) -> Result<(String, portus_protocol_core::did::SigningKey), CliFailure> {
     if let Some(seed_raw) = seed_hex {
         let seed = zeroize::Zeroizing::new(seed_raw);
         if keyring_path.is_some() || key_id.is_some() {

@@ -11,10 +11,10 @@ publish.workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-ed25519-dalek = { workspace = true }
 futures-util = { workspace = true }
 portus-protocol-core = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

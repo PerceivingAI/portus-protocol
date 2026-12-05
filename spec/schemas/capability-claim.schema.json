@@ -71,7 +71,7 @@
     "sig": {
       "type": "string",
       "minLength": 1,
-      "description": "Base64url Ed25519 signature over RFC 8785 canonical JSON excluding sig."
+      "description": "Base64url ML-DSA-65 signature over RFC 8785 canonical JSON excluding sig."
     }
   }
 }

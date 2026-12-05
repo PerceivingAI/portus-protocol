@@ -51,7 +51,7 @@
         <span class="telemetry-item">
           <button class="telemetry-btn" id="settings-btn" type="button">
             <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
-            <span id="signer-status-label">Signer · Not set</span>
+            <span id="signer-status-label">Connection</span>
           </button>
         </span>
         <span class="telemetry-item">
@@ -109,8 +109,8 @@
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
-    <h2 id="settings-title">Connection &amp; Zero-Custody Signer</h2>
-    <p>Bearer tokens and Ed25519 seeds stay strictly in browser memory — never saved to localStorage or cookies, and private seeds are never sent to the daemon.</p>
+    <h2 id="settings-title">Connection &amp; Identity</h2>
+    <p>Credentials stay strictly in browser memory — never saved to localStorage or cookies. Post-quantum ML-DSA-65 approvals are signed locally via your encrypted terminal keyring (`portus-protocol deck sign`).</p>
     <div class="form-stack">
       <div class="field">
         <label for="bearer-token">UCAN Bearer Token</label>
@@ -118,12 +118,7 @@
       </div>
       <div class="field">
         <label for="human-did">Human DID (did:key:z...)</label>
-        <input id="human-did" type="text" autocomplete="off" placeholder="did:key:z6Mk...">
-      </div>
-      <div class="field">
-        <label for="human-seed">Ed25519 Seed Hex (64 hex chars, local WebCrypto sign)</label>
-        <input id="human-seed" type="password" autocomplete="off" placeholder="Leave blank to sign via CLI">
-        <span class="field-hint">Never sent to the daemon. Leave blank to sign from your terminal keyring instead.</span>
+        <input id="human-did" type="text" autocomplete="off" placeholder="Optional — highlights items you already signed">
       </div>
     </div>
     <div class="dialog-actions">

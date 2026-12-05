@@ -27,7 +27,7 @@
     "signature": {
       "type": "string",
       "minLength": 1,
-      "description": "Base64url Ed25519 signature by the organization root."
+      "description": "Base64url ML-DSA-65 signature by the organization root."
     }
   }
 }

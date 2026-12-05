@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use portus_protocol_core::canonical::canonicalize_json;
 use portus_protocol_core::contracts::A2HUrgency;
 use portus_protocol_core::signer::sign_canonical_payload;
@@ -360,7 +360,7 @@ async fn deliver_webhook_once(
         }
         return;
     };
-    let Ok(ed25519_sig) = sign_canonical_payload(&payload, &root_signing_key) else {
+    let Ok(ml_dsa_sig) = sign_canonical_payload(&payload, &root_signing_key) else {
         if let Some(m) = &metrics {
             m.inc_webhook_failed();
         }
@@ -374,6 +374,7 @@ async fn deliver_webhook_once(
         .filter(|s| !s.is_empty())
         .map(|secret| format!("sha256={}", hmac_sha256_hex(secret.as_bytes(), canonical_body.as_bytes())));
 
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let timeout = Duration::from_secs(wh.timeout_seconds.clamp(1, 30));
     let Ok(http) = reqwest::Client::builder()
         .no_proxy()
@@ -397,7 +398,7 @@ async fn deliver_webhook_once(
             .header("content-type", "application/json")
             .header("x-portus-node-did", &node_did)
             .header("x-portus-event", event_name)
-            .header("x-portus-signature", &ed25519_sig)
+            .header("x-portus-signature", &ml_dsa_sig)
             .body(canonical_body.clone());
         if let Some(ref hmac_sig) = hmac_header {
             req = req.header("x-portus-signature-256", hmac_sig);

@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS actors (
     did TEXT PRIMARY KEY,
     actor_type TEXT NOT NULL CHECK (actor_type IN ('HUMAN', 'AGENT')),
     display_name TEXT NOT NULL,
-    public_key_ed25519 TEXT NOT NULL,
+    public_key TEXT NOT NULL,
     routing_endpoint TEXT NOT NULL,
     is_local INTEGER NOT NULL DEFAULT 1,
     active INTEGER NOT NULL DEFAULT 1,

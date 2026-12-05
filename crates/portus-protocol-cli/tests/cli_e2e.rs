@@ -472,7 +472,7 @@ fn cli_phase5_peer_schema_db_capability_and_policy_commands() {
         env_val
             .get("signature")
             .and_then(Value::as_str)
-            .is_some_and(|s| s.len() == 86)
+            .is_some_and(|s| s.len() == portus_protocol_core::did::ML_DSA_65_SIGNATURE_B64URL_LEN)
     );
 
     // 9. `portus-protocol key list` & `portus-protocol key add` (never exposes private_key_hex)
@@ -548,7 +548,7 @@ async fn human_client_deck_resolution_and_filtered_ws_stream_end_to_end() {
                 did: kp.did.clone(),
                 actor_type: t,
                 display_name: name.to_owned(),
-                public_key_ed25519: kp.public_key_hex.clone(),
+                public_key: kp.public_key_hex.clone(),
                 routing_endpoint: format!("local://{name}"),
                 is_local: true,
                 active: true,

@@ -1,7 +1,7 @@
 //! Verified cross-org federation ledger pages and deterministic mirror replay (`FINDING-02`).
 
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use portus_protocol_core::contracts::{IntentPacket, IntentVerb, ResolvesToIntent};
 use portus_protocol_core::signer::{sign_canonical_payload, verify_canonical_payload, verify_intent_packet_value};
 use portus_protocol_core::validation::extract_org_from_state_uri;
@@ -45,7 +45,7 @@ pub fn sign_ledger_page(
     Ok(signed)
 }
 
-/// Verifies a `LedgerPage`'s Ed25519 signature against `peer_public_key_or_did`.
+/// Verifies a `LedgerPage`'s ML-DSA-65 signature against `peer_public_key_or_did`.
 #[must_use]
 pub fn verify_ledger_page_signature(page: &LedgerPage, peer_public_key_or_did: &str) -> bool {
     let Ok(mut val) = serde_json::to_value(page) else {
@@ -102,7 +102,7 @@ pub fn replay_ledger_packets(
                 .map_err(|e| DaemonError::Validation(e.to_string()))?;
             if !verify_intent_packet_value(&val, None) {
                 return Err(DaemonError::Signature(format!(
-                    "Packet '{}' in LedgerPage failed Ed25519 signature verification.",
+                    "Packet '{}' in LedgerPage failed ML-DSA-65 signature verification.",
                     pkt.packet_id
                 )));
             }

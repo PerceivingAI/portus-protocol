@@ -41,6 +41,7 @@ impl PortusPeerClient {
     #[must_use]
     #[allow(clippy::expect_used, clippy::missing_panics_doc)]
     pub fn new_with_private_endpoints(allow_private_endpoints: bool) -> Self {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let http = reqwest::Client::builder()
             .no_proxy()
             .dns_resolver(Arc::new(SsrfSafeDnsResolver::new(allow_private_endpoints)))

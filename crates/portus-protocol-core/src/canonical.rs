@@ -283,20 +283,29 @@ pub fn decode_base64url_strict(input: &str) -> Result<Vec<u8>, CoreError> {
     Ok(decoded)
 }
 
-/// Decodes a canonical 64-byte Ed25519 signature encoded as an 86-character unpadded base64url string.
+/// Decodes a canonical 3,309-byte ML-DSA-65 signature encoded as a 4,412-character unpadded base64url string.
 ///
 /// # Errors
-/// Returns `CoreError::Base64Url` if the signature is not 86 canonical base64url characters decoding to 64 bytes.
-pub fn decode_base64url_signature(signature: &str) -> Result<[u8; 64], CoreError> {
-    if signature.len() != 86 {
+/// Returns `CoreError::Base64Url` if the signature is not 4,412 canonical base64url characters decoding to 3,309 bytes.
+pub fn decode_base64url_signature(
+    signature: &str,
+) -> Result<Box<[u8; crate::did::ML_DSA_65_SIGNATURE_LEN]>, CoreError> {
+    if signature.len() != crate::did::ML_DSA_65_SIGNATURE_B64URL_LEN {
         return Err(CoreError::Base64Url(format!(
-            "Invalid Ed25519 base64url signature length: expected 86, got {}.",
+            "Invalid ML-DSA-65 base64url signature length: expected {}, got {}.",
+            crate::did::ML_DSA_65_SIGNATURE_B64URL_LEN,
             signature.len()
         )));
     }
     let bytes = decode_base64url_strict(signature)?;
-    let arr: [u8; 64] = bytes.try_into().map_err(|_| {
-        CoreError::Base64Url("Decoded Ed25519 signature must be exactly 64 bytes.".to_owned())
-    })?;
+    let arr: Box<[u8; crate::did::ML_DSA_65_SIGNATURE_LEN]> = bytes
+        .into_boxed_slice()
+        .try_into()
+        .map_err(|_| {
+            CoreError::Base64Url(format!(
+                "Decoded ML-DSA-65 signature must be exactly {} bytes.",
+                crate::did::ML_DSA_65_SIGNATURE_LEN
+            ))
+        })?;
     Ok(arr)
 }

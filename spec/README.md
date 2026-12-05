@@ -27,7 +27,7 @@ quorum/TTL math).
 
 ## Test-Key Warning
 
-`spec/vectors/keys.json` contains public, deterministic Ed25519 **test seeds**.
+`spec/vectors/keys.json` contains public, deterministic ML-DSA-65 (FIPS 204) **test seeds**.
 They are not secrets and MUST NOT be used for a real node, capability, or
 revocation. A production node uses the encrypted keyring in `docs/KEYRING.md`.
 

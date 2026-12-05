@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::{SigningKey, did_to_public_key};
 use portus_protocol_core::PROTOCOL_VERSION;
 use portus_protocol_core::canonical::canonicalize_json;
 use portus_protocol_core::contracts::{
@@ -22,7 +22,6 @@ use portus_protocol_core::contracts::{
     ResolutionEnvelope, ResolvesToIntent, SCHEMA_DELIVERABLE_HANDOFF, SCHEMA_FINANCIAL_COMMITMENT,
     SCHEMA_SCHEDULE_SLOT, SCHEMA_TASK_NEGOTIATION,
 };
-use portus_protocol_core::did::did_to_public_key;
 use portus_protocol_core::errors::PortusErrorCode;
 use portus_protocol_core::json_schema::task_negotiation_json_schema;
 use portus_protocol_core::signer::{
@@ -503,7 +502,7 @@ async fn handle_introduce_peer(
     let Ok(sub_pk_bytes) = did_to_public_key(&req.token.sub) else {
         return error_response(PortusErrorCode::Validation, "Invalid token.sub did:key.");
     };
-    let sub_pk_hex = hex::encode(sub_pk_bytes);
+    let sub_pk_hex = hex::encode(sub_pk_bytes.as_slice());
 
     if let Ok(Some(existing)) = st.daemon.peer_trust.get_peer(&req.token.sub) {
         if existing.status == PeerTrustStatus::Revoked {

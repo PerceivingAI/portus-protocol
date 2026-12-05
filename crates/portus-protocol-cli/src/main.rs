@@ -204,12 +204,12 @@ enum RelayAction {
 
 #[derive(Debug, Subcommand)]
 enum KeyAction {
-    /// Generate a fresh Ed25519 did:key keypair (or derive deterministically from --seed-hex).
+    /// Generate a fresh ML-DSA-65 (FIPS 204) did:key keypair (or derive deterministically from --seed-hex).
     Generate {
         #[arg(long)]
         seed_hex: Option<String>,
     },
-    /// Decode a did:key URI into its 64-hex Ed25519 public key.
+    /// Decode an ML-DSA-65 did:key URI into its 3,904-hex (1,952-byte) public key.
     Inspect {
         #[arg(long)]
         did: String,
@@ -538,6 +538,7 @@ fn emit_json(value: &Value) {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = match Cli::try_parse() {
         Ok(c) => c,
         Err(err) => {
@@ -833,7 +834,7 @@ async fn run(cli: Cli) -> Result<Value, CliFailure> {
                 Ok(json!({
                     "ok": true,
                     "did": did,
-                    "public_key_hex": hex::encode(pk),
+                    "public_key_hex": hex::encode(pk.as_slice()),
                 }))
             }
             KeyAction::List {

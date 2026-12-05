@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use futures_util::StreamExt as _;
 use portus_protocol_core::capability::{DelegateCapabilityParams, delegate_capability_token};
 use portus_protocol_core::contracts::{

@@ -171,7 +171,7 @@ fn run_did_case(c: &Value) -> Result<(), String> {
         }
         if let Some(did) = c.get("did").and_then(Value::as_str) {
             let pk = did_to_public_key(did).map_err(|e| e.to_string())?;
-            let pk_hex = hex::encode(pk);
+            let pk_hex = hex::encode(pk.as_slice());
             if let Some(exp_pk) = expect.get("public_key_hex").and_then(Value::as_str)
                 && pk_hex != exp_pk
             {

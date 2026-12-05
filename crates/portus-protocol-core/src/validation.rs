@@ -94,16 +94,10 @@ pub fn is_valid_iso_timestamp(value: &str) -> bool {
     chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_ok()
 }
 
-/// Validates a canonical `did:key:z...` URI.
+/// Validates a canonical ML-DSA-65 `did:key:z...` URI.
 #[must_use]
-#[allow(clippy::missing_panics_doc)]
 pub fn is_valid_did(value: &str) -> bool {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::expect_used)]
-    let re = RE.get_or_init(|| {
-        Regex::new(r"^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$").expect("valid static regex")
-    });
-    re.is_match(value)
+    crate::did::did_to_public_key(value).is_ok()
 }
 
 /// Validates a canonical `org://<org>` URI.
@@ -529,7 +523,7 @@ pub fn validate_actor_node_value(input: &Value) -> ValidationResult {
             "actor_type must be 'HUMAN' or 'AGENT'.",
         ));
     }
-    for field in ["display_name", "public_key_ed25519", "routing_endpoint"] {
+    for field in ["display_name", "public_key", "routing_endpoint"] {
         if !obj
             .get(field)
             .and_then(Value::as_str)
@@ -1569,7 +1563,7 @@ pub fn validate_relay_pull_request_value(input: &Value) -> ValidationResult {
     {
         errors.push(ValidationIssue::new(
             "signature",
-            "signature must be a non-empty base64url Ed25519 signature.",
+            "signature must be a non-empty base64url ML-DSA-65 signature.",
         ));
     }
     ValidationResult::from_errors(errors)

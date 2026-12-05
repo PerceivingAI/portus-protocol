@@ -63,7 +63,7 @@ mod zeroizing_string_serde {
     }
 }
 
-/// A single Ed25519 key record stored inside the encrypted keyring.
+/// A single ML-DSA-65 key record stored inside the encrypted keyring.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct KeyRecord {
     pub key_id: String,
@@ -251,7 +251,7 @@ fn decrypt_file(
     Ok(parsed)
 }
 
-/// Encrypted on-disk Ed25519 keyring (Scrypt + AES-256-GCM, wire-compatible with TypeScript `FileKeyring`).
+/// Encrypted on-disk ML-DSA-65 keyring (Scrypt + AES-256-GCM).
 pub struct FileKeyring {
     path: PathBuf,
     passphrase: Zeroizing<String>,

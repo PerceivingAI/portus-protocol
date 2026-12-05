@@ -13,7 +13,7 @@ It ships as a **single static binary (`portus-protocol`)** with bundled SQLite W
 ## Key Capabilities
 
 - **Deterministic Policy Guardrails (Zero-LLM Gatekeeper):** Enforces spend caps, schedule-shift limits, autonomous hop limits, allowed namespaces/intents, external-commit guards, and bounded CEL rules deterministically — plus read-only policy simulation against historical ledgers before rolling out changes.
-- **Cryptographic Identity & Scoped Delegation:** Every agent, human, and node has an Ed25519 `did:key` identity. Issue short-lived, monotonically attenuated UCAN capability tokens (`prf` chains) so sub-agents only ever hold the narrowest permission they need.
+- **Post-Quantum Cryptographic Identity & Scoped Delegation:** Every agent, human, and node has an ML-DSA-65 (FIPS 204) `did:key` identity (`0x1211` multicodec), with hybrid post-quantum TLS (`X25519MLKEM768` via `rustls` + `aws-lc-rs`). Issue short-lived, monotonically attenuated UCAN capability tokens (`prf` chains) so sub-agents only ever hold the narrowest permission they need.
 - **Zero-Custody Human-in-the-Loop & Multi-Human Quorum:** The daemon never holds a human's private key. Humans review escalations and sign `ResolutionEnvelope`s via the CLI, terminal watcher (`deck watch`), or opt-in local Web Attention Deck — with atomic multi-human quorum tracking, PTO hot-swaps, and automatic escalation TTL expiration.
 - **Federated Multi-Org Coordination & NAT Relay:** Discover peer organizations via signed `NodeIdentityDocument`s (`GET /v1/node`), pull or push cryptographically verified `LedgerPage` mirrors, and exchange packets across NATs through an untrusted store-and-forward relay (`ADR-023`).
 - **Agent-First CLI & Native Rust SDK:** JSON-only stdout with deterministic exit codes (`0`/`1`/`2`/`3`), optional `--format table` human review, and an async Rust SDK (`PortusClient`, `AgentClient`, `AgentInbox`, `HumanClient`, `PortusRelayClient`).
@@ -22,10 +22,10 @@ It ships as a **single static binary (`portus-protocol`)** with bundled SQLite W
 
 Portus runs 100% standalone by default, and includes opt-in, zero-dependency operational adapters for teams and multi-node agent meshes:
 
-- **Opt-In Local Web Attention Deck (`--ui`):** Self-hosted, loopback-only split-pane review UI with Dark/Light themes, Role Health warnings, quorum progress, and in-browser WebCrypto Ed25519 signing.
+- **Opt-In Local Web Attention Deck (`--ui`):** Self-hosted, loopback-only split-pane review UI with Dark/Light themes, Role Health warnings, quorum progress, and zero-custody CLI sign & resolve commands (private keys stay strictly in your encrypted terminal keyring).
 - **Structured `stderr` Logging:** JSONL/text operational logs on `stderr` with automatic secret redaction (`--log-format`, `--log-level`).
 - **Prometheus & Grafana (`--prometheus` / `GET /metrics`):** Opt-in, auth-gated Prometheus `0.0.4` metrics with strictly bounded low-cardinality labels.
-- **Signed Outbound Webhooks & Legacy Bridge:** Push Ed25519 + HMAC-SHA256 signed escalation webhooks (`notifications.webhooks`), or connect external adapters via `/v1/bridge/status` and `/v1/bridge/sync`.
+- **Signed Outbound Webhooks & Legacy Bridge:** Push ML-DSA-65 + HMAC-SHA256 signed escalation webhooks (`notifications.webhooks`), or connect external adapters via `/v1/bridge/status` and `/v1/bridge/sync`.
 
 See [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) for configuration examples, Prometheus scrape configs, and signature verification headers.
 

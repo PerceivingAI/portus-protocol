@@ -1,7 +1,7 @@
-//! Ed25519 signing and verification over RFC 8785 (JCS) canonical JSON for all Portus envelopes.
+//! Post-quantum ML-DSA-65 (FIPS 204) signing and verification over RFC 8785 (JCS) canonical JSON
+//! for all Portus envelopes.
 
 use chrono::Utc;
-use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -10,7 +10,9 @@ use crate::contracts::{
     ActorRotationRecord, AdminAction, IntentPacket, IntentVerb, IntroductionToken,
     NodeIdentityDocument, ResolutionEnvelope, RevocationRecord, RoleContract, RootRotationRecord,
 };
-use crate::did::{did_to_public_key, parse_verifying_key};
+use crate::did::{
+    ML_DSA_65_PUBLIC_KEY_HEX_LEN, SigningKey, did_to_public_key, parse_verifying_key,
+};
 use crate::errors::CoreError;
 use crate::validation::{
     is_non_empty_string, is_valid_did, is_valid_iso_timestamp, is_valid_org_uri,
@@ -19,22 +21,22 @@ use crate::validation::{
     validate_resolution_envelope_value, validate_role_contract_value,
 };
 
-/// Signs an arbitrary JSON value by canonicalizing it per RFC 8785 (JCS) and returning an
-/// 86-character unpadded base64url Ed25519 signature.
+/// Signs an arbitrary JSON value by canonicalizing it per RFC 8785 (JCS) and returning a
+/// 4,412-character unpadded base64url ML-DSA-65 signature.
 ///
 /// # Errors
-/// Returns `CoreError::Canonicalization` if canonicalization fails.
+/// Returns `CoreError::Canonicalization` or `CoreError::Key` if canonicalization or signing fails.
 pub fn sign_canonical_payload(
     payload: &Value,
     signing_key: &SigningKey,
 ) -> Result<String, CoreError> {
     let canonical = canonicalize_json(payload)?;
-    let sig: Signature = signing_key.sign(canonical.as_bytes());
-    Ok(encode_base64url(&sig.to_bytes()))
+    let sig = signing_key.sign(canonical.as_bytes())?;
+    Ok(encode_base64url(sig.as_slice()))
 }
 
-/// Verifies a canonical unpadded base64url Ed25519 signature over the RFC 8785 (JCS) canonical JSON
-/// of `payload` against a `did:key:z...` URI or 64-hex Ed25519 public key.
+/// Verifies a canonical unpadded base64url ML-DSA-65 signature over the RFC 8785 (JCS) canonical JSON
+/// of `payload` against a `did:key:z...` URI or 3,904-hex ML-DSA-65 public key.
 #[must_use]
 pub fn verify_canonical_payload(
     payload: &Value,
@@ -50,8 +52,7 @@ pub fn verify_canonical_payload(
     let Ok(canonical) = canonicalize_json(payload) else {
         return false;
     };
-    let sig = Signature::from_bytes(&sig_bytes);
-    verifying_key.verify(canonical.as_bytes(), &sig).is_ok()
+    verifying_key.verify(canonical.as_bytes(), &sig_bytes)
 }
 
 fn strip_field(value: &Value, field: &str) -> Option<(Value, String)> {
@@ -89,7 +90,7 @@ pub fn sign_role_contract(
     Ok(signed)
 }
 
-/// Verifies a `RoleContract` JSON value (structure + Ed25519 `org_root_signature`).
+/// Verifies a `RoleContract` JSON value (structure + ML-DSA-65 `org_root_signature`).
 #[must_use]
 pub fn verify_role_contract_value(role: &Value, org_root_public_key: &str) -> bool {
     if !validate_role_contract_value(role).valid {
@@ -108,7 +109,7 @@ pub fn verify_role_contract(role: &RoleContract, org_root_public_key: &str) -> b
         .is_ok_and(|v| verify_role_contract_value(&v, org_root_public_key))
 }
 
-/// Signs an `IntentPacket` with the sender's Ed25519 `SigningKey` and validates the result.
+/// Signs an `IntentPacket` with the sender's ML-DSA-65 `SigningKey` and validates the result.
 ///
 /// # Errors
 /// Returns `CoreError` if serialization, signing, or packet validation fails.
@@ -136,7 +137,7 @@ pub fn sign_intent_packet(
     Ok(signed)
 }
 
-/// Verifies an `IntentPacket` JSON value (structure + Ed25519 `signature`).
+/// Verifies an `IntentPacket` JSON value (structure + ML-DSA-65 `signature`).
 /// If `sender_public_key` is `None`, extracts the public key from `packet.sender.actor_did`.
 #[must_use]
 pub fn verify_intent_packet_value(packet: &Value, sender_public_key: Option<&str>) -> bool {
@@ -168,7 +169,7 @@ pub fn verify_intent_packet(packet: &IntentPacket, sender_public_key: Option<&st
     serde_json::to_value(packet).is_ok_and(|v| verify_intent_packet_value(&v, sender_public_key))
 }
 
-/// Signs a `ResolutionEnvelope` with the human's Ed25519 key.
+/// Signs a `ResolutionEnvelope` with the human's ML-DSA-65 key.
 ///
 /// # Errors
 /// Returns `CoreError` if signing or validation fails.
@@ -268,7 +269,7 @@ pub fn verify_actor_rotation_value(record: &Value, org_root_public_key: &str) ->
     verify_canonical_payload(&unsigned, &sig, org_root_public_key)
 }
 
-/// Signs an `AdminAction` with the actor's Ed25519 key.
+/// Signs an `AdminAction` with the actor's ML-DSA-65 key.
 ///
 /// # Errors
 /// Returns `CoreError` if signing or validation fails.
@@ -313,7 +314,7 @@ pub fn verify_admin_action_value(action: &Value, actor_public_key: &str) -> bool
     verify_canonical_payload(&unsigned, &sig, actor_public_key)
 }
 
-/// Signs a `RevocationRecord` with the issuer's Ed25519 key.
+/// Signs a `RevocationRecord` with the issuer's ML-DSA-65 key.
 ///
 /// # Errors
 /// Returns `CoreError` if serialization or signing fails.
@@ -419,7 +420,7 @@ pub fn sign_introduction_token(
     Ok(signed)
 }
 
-/// Verifies an `IntroductionToken` JSON value against pinned root, audience, clock, `prf`, and Ed25519 signature.
+/// Verifies an `IntroductionToken` JSON value against pinned root, audience, clock, `prf`, and ML-DSA-65 signature.
 #[must_use]
 pub fn verify_introduction_token_value(
     token: &Value,
@@ -452,7 +453,7 @@ pub fn verify_introduction_token_value(
     } else {
         match did_to_public_key(iss) {
             Ok(pk) => {
-                if hex::encode(pk) != pinned {
+                if hex::encode(pk.as_slice()) != pinned {
                     return VerificationOutcome::err(
                         "Introduction issuer public key does not match pinned root.",
                     );
@@ -574,14 +575,19 @@ pub fn verify_node_identity_value(
     let Some(root_pk) = obj
         .get("root_public_key")
         .and_then(Value::as_str)
-        .filter(|s| is_lower_hex_64(s))
+        .filter(|s| {
+            s.len() == ML_DSA_65_PUBLIC_KEY_HEX_LEN
+                && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
     else {
-        return VerificationOutcome::err("root_public_key must be 64 lowercase hex characters.");
+        return VerificationOutcome::err(format!(
+            "root_public_key must be {ML_DSA_65_PUBLIC_KEY_HEX_LEN} lowercase hex characters."
+        ));
     };
 
     match did_to_public_key(node_did) {
         Ok(pk) => {
-            if hex::encode(pk) != root_pk {
+            if hex::encode(pk.as_slice()) != root_pk {
                 return VerificationOutcome::err("root_public_key does not match node_did.");
             }
         }

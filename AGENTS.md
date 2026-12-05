@@ -6,7 +6,7 @@ This repository implements the normative **Portus Protocol `v0.1.0`** in Rust as
 ## Workspace & Hexagonal Architecture
 Dependency direction is strictly enforced across `crates/`:
 
-- `portus-protocol-core`: Pure wire contracts, URI/JSON Schema/CEL validators, RFC 8785 JCS canonicalizer, Ed25519/`did:key`, bounded monotonic UCAN `prf` chains. **Zero I/O rule:** MUST NOT depend on `tokio`, `rusqlite`, `reqwest`, `std::fs`, or `std::net`.
+- `portus-protocol-core`: Pure wire contracts, URI/JSON Schema/CEL validators, RFC 8785 JCS canonicalizer, post-quantum ML-DSA-65 (FIPS 204)/`did:key`, bounded monotonic UCAN `prf` chains. **Zero I/O rule:** MUST NOT depend on `tokio`, `rusqlite`, `reqwest`, `std::fs`, or `std::net`.
 - `portus-protocol-policy`: Deterministic 7-rule gatekeeper and policy simulator. Depends **only** on `portus-protocol-core`.
 - `portus-protocol-storage`: Bundled SQLite WAL persistence (`rusqlite`), encrypted keyring (`zeroize`), and repositories. Depends on `portus-protocol-core`.
 - `portus-protocol-daemon`: `StateDaemon` composition root, staged packet pipeline, escalation/quorum, and admin audit. Depends on `portus-protocol-core`, `portus-protocol-policy`, `portus-protocol-storage`.

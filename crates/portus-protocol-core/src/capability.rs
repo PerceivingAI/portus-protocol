@@ -2,13 +2,12 @@
 
 use std::collections::HashSet;
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::canonical::{canonicalize_json, decode_base64url_strict, encode_base64url};
 use crate::contracts::{CapabilityAttenuation, CapabilityClaim, IntentVerb};
-use crate::did::did_to_public_key;
+use crate::did::{SigningKey, did_to_public_key};
 use crate::errors::CoreError;
 use crate::signer::{sign_canonical_payload, verify_canonical_payload};
 use crate::validation::validate_capability_claim_value;

@@ -34,8 +34,8 @@
 
 | Command | Purpose |
 | :--- | :--- |
-| `portus-protocol key generate [--seed-hex <64-hex>]` | Generate an Ed25519 `did:key` keypair (or derive deterministically) |
-| `portus-protocol key inspect --did <DID>` | Decode a `did:key` into its 64-hex Ed25519 public key |
+| `portus-protocol key generate [--seed-hex <64-hex>]` | Generate an ML-DSA-65 (FIPS 204) `did:key` keypair (or derive deterministically from a 32-byte seed) |
+| `portus-protocol key inspect --did <DID>` | Decode an ML-DSA-65 `did:key` into its 3,904-hex (1,952-byte) public key |
 | `portus-protocol key list --keyring <path>` | List public key metadata in an encrypted `FileKeyring` (never prints private keys) |
 | `portus-protocol key add --keyring <path> --key-id <id> --kind HUMAN\|AGENT\|ROOT` | Generate or import a key into an encrypted `FileKeyring` |
 | `portus-protocol capability issue` | Issue a root-signed UCAN token (`--issuer-seed-hex`, `--subject-did`, `--role-uri`, `--with`, `--can`, `--ttl-seconds`) |

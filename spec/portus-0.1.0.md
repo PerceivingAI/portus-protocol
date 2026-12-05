@@ -59,10 +59,10 @@ signed body, encoded as UTF-8.
    - `CapabilityClaim`: exclude `sig`.
    - `ResolutionEnvelope`: exclude `signature`.
    - `Revocation`: exclude `signature`.
-6. Signatures are Ed25519 signatures encoded as base64url without padding.
-7. Verifiers MUST reject signatures that are not exactly 64 decoded bytes or
-   that do not use canonical unpadded base64url. Alternate alphabets,
-   whitespace, and nonzero unused trailing bits MUST be rejected.
+6. Signatures are ML-DSA-65 (FIPS 204) signatures encoded as base64url without padding.
+7. Verifiers MUST reject signatures that are not exactly 3,309 decoded bytes
+   (4,412 base64url characters) or that do not use canonical unpadded base64url.
+   Alternate alphabets, whitespace, and padding MUST be rejected.
 
 The canonicalization vectors are in
 [`vectors/canonicalization.json`](vectors/canonicalization.json).
@@ -71,19 +71,21 @@ The canonicalization vectors are in
 
 ## 3. Keys and `did:key`
 
-1. An actor identity is an Ed25519 public key encoded as
+1. An actor identity is an ML-DSA-65 (FIPS 204) public key encoded as
    `did:key:z<base58btc>`.
-2. The base58btc payload MUST be the multicodec prefix `0xed 0x01` followed by
-   exactly 32 public-key bytes. The decoded payload MUST be exactly 34 bytes.
+2. The base58btc payload MUST be the unsigned LEB128 multicodec prefix `0x91 0x24`
+   (`mldsa-65-pub = 0x1211`) followed by exactly 1,952 public-key bytes. The
+   decoded payload MUST be exactly 1,954 bytes.
 3. The human-readable DID regex is:
 
    ```text
-   ^did:key:z[1-9A-HJ-NP-Za-km-z]{32,128}$
+   ^did:key:z[1-9A-HJ-NP-Za-km-z]{2500,2800}$
    ```
 
 4. Base58 decoding MUST reject characters outside the Bitcoin base58 alphabet.
-5. Private keys are 32-byte Ed25519 seeds. They are never transmitted in a
-   `0.1.0` wire message and MUST NOT be accepted by any HTTP endpoint.
+5. Private keys are 32-byte ML-DSA-65 key-generation seeds (`FIPS 204 KG`). They
+   are never transmitted in a `0.1.0` wire message and MUST NOT be accepted by
+   any HTTP endpoint.
 
 ---
 
@@ -149,7 +151,7 @@ The JSON Schema is
 | `gatekeeper.breach_reasons` | Optional array of non-empty strings. |
 | `gatekeeper.trust_proof.type` | Optional `ORG_INTERNAL`, `KNOWN_PEER`, `INTRO_TOKEN`, or `LEGACY_BRIDGE`. |
 | `a2h_presentation.headline` | If present, non-empty and `<= 160` characters. |
-| `signature` | Non-empty base64url Ed25519 signature. |
+| `signature` | Non-empty base64url ML-DSA-65 (FIPS 204) signature. |
 
 Unknown fields MUST be ignored. This allows additive evolution.
 
@@ -216,7 +218,7 @@ Verification MUST be deterministic and fail closed in this order:
 3. If `prf` is present, verify the bounded delegation proof chain (max depth 4,
    no cycles):
    - Every token in `prf` MUST decode and validate structurally and verify its
-     Ed25519 signature against its `iss` DID.
+     ML-DSA-65 (FIPS 204) signature against its `iss` DID.
    - Each child's `iss` MUST equal its parent's `sub`, and the chain root MUST
      verify against the expected organization root key.
    - Attenuation MUST be strictly monotonic: identical `role_uri`, `exp <= parent.exp`,
@@ -697,7 +699,7 @@ Outbound-only nodes behind NAT MAY federate through an optional, untrusted
 store-and-forward relay without exposing an inbound HTTP port:
 
 1. **Blind enqueue (`POST /v1/relay/enqueue`):** Accepts `{ recipient_did, envelope_type, sender_did?, payload, ttl_seconds? }` where `envelope_type` is `"PACKET"`, `"MIRROR_PAGE"`, or `"INTRODUCTION"` and `ttl_seconds` is bounded (`1..86400`, default `3600`). Relays MUST enforce payload size caps, per-IP rate limits, per-recipient queue limits, and TTL expiration.
-2. **Authenticated pull and ack (`POST /v1/relay/pull`):** The recipient MUST submit `{ recipient_did, timestamp, nonce, limit?, ack_ids?, signature }` signed over RFC 8785 canonical JSON (excluding `signature`) with `recipient_did`'s Ed25519 private key. Relays MUST verify the signature against `recipient_did`, reject timestamps outside `±60` seconds, and reject replayed `(recipient_did, nonce)` pairs.
+2. **Authenticated pull and ack (`POST /v1/relay/pull`):** The recipient MUST submit `{ recipient_did, timestamp, nonce, limit?, ack_ids?, signature }` signed over RFC 8785 canonical JSON (excluding `signature`) with `recipient_did`'s ML-DSA-65 private key. Relays MUST verify the signature against `recipient_did`, reject timestamps outside `±60` seconds, and reject replayed `(recipient_did, nonce)` pairs.
 3. **Signed node identity directory (`PUT /v1/relay/node`, `GET /v1/relay/node/:encodedDid`):** Relays MUST verify `NodeIdentityDocument` signatures before storing; peers MUST re-verify the returned document against pinned keys.
 4. **End-to-end verification:** Relays hold no signing keys and MUST NOT be trusted for authorization or state integrity. Recipient nodes MUST validate every pulled `PACKET` and `MIRROR_PAGE` through the exact same cryptographic and policy pipelines as direct HTTP delivery.
 

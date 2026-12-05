@@ -164,6 +164,7 @@ impl PortusClient {
         bearer_token: Option<String>,
         allow_private_endpoints: bool,
     ) -> Result<Self, SdkError> {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let trimmed = base_url.trim_end_matches('/');
         if !is_valid_peer_endpoint_url(trimmed) {
             return Err(SdkError::InvalidUrl(trimmed.to_owned()));

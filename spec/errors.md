@@ -26,7 +26,7 @@ version bump.
 | `PORTUS-E-ORIGIN` | `403` | Cross-origin browser request rejected | No | `Origin` host does not match `Host` |
 | `PORTUS-E-NOT_FOUND` | `404` | Requested resource does not exist | No | Unknown state URI or route |
 | `PORTUS-E-SCHEMA` | `400` | Payload schema is unregistered or structurally invalid | No | Unknown `schema://` URI |
-| `PORTUS-E-SIGNATURE` | `400` | Ed25519 signature verification failed | No | Packet, role, envelope, or revocation signature mismatch |
+| `PORTUS-E-SIGNATURE` | `400` | ML-DSA-65 signature verification failed | No | Packet, role, envelope, or revocation signature mismatch |
 | `PORTUS-E-TRUST` | `403` | Trust proof is not accepted by this node | No | Untrusted `LEGACY_BRIDGE`, peer without `KNOWN_PEER`/`INTRO_TOKEN` |
 | `PORTUS-E-QUOTA` | `429` | Per-peer request quota exceeded | After `Retry-After` | Federation peer rate limit |
 | `PORTUS-E-INTERNAL` | `500` | Unhandled server failure | Maybe | SQLite I/O, unexpected exception |
@@ -48,7 +48,7 @@ code MUST throw `PortusError` with an explicit code.
 
 ```json
 {
-  "error": "Human 'did:key:z6Mk...' is not an authorized escalation human for role 'role://acme-studio/accounts-payable'.",
+  "error": "Human 'did:key:z5Fb...' is not an authorized escalation human for role 'role://acme-studio/accounts-payable'.",
   "error_code": "PORTUS-E-AUTH"
 }
 ```

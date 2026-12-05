@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use portus_protocol_core::contracts::{
     NodeIdentityDocument, RelayEnqueueRequest, RelayEnvelopeType, RelayPullRequest,
     RelayPullResponse,

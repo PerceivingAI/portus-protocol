@@ -2,7 +2,7 @@
 //! signing/submission, PTO role hot-swap, signed admin actions, and filtered live streams.
 
 use chrono::Utc;
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use portus_protocol_core::contracts::{
     AdminAction, AdminActionKind, HydratedDeckCard, ResolutionEnvelope, ResolvesToIntent,
 };
@@ -30,7 +30,7 @@ impl std::fmt::Debug for HumanClient {
 }
 
 impl HumanClient {
-    /// Creates a new `HumanClient` bound to `human_did` and its Ed25519 `signing_key`.
+    /// Creates a new `HumanClient` bound to `human_did` and its ML-DSA-65 `signing_key`.
     #[must_use]
     pub fn new(
         client: PortusClient,

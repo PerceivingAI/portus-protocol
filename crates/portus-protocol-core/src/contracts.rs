@@ -110,7 +110,7 @@ pub struct ActorNode {
     pub did: String,
     pub actor_type: ActorType,
     pub display_name: String,
-    pub public_key_ed25519: String,
+    pub public_key: String,
     pub routing_endpoint: String,
     pub is_local: bool,
     pub active: bool,

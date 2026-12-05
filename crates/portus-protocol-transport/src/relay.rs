@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use ed25519_dalek::SigningKey;
+use portus_protocol_core::did::SigningKey;
 use portus_protocol_core::PROTOCOL_VERSION;
 use portus_protocol_core::contracts::{
     DEFAULT_RELAY_PULL_LIMIT, DEFAULT_RELAY_TTL_SECONDS, MAX_RELAY_PULL_CLOCK_SKEW_SECONDS,
@@ -248,7 +248,7 @@ async fn handle_relay_pull(
         );
     }
 
-    // Verify Ed25519 signature directly against recipient_did
+    // Verify ML-DSA-65 signature directly against recipient_did
     let mut unsigned = val;
     if let Some(obj) = unsigned.as_object_mut() {
         obj.remove("signature");
@@ -545,7 +545,7 @@ impl PortusRelayClient {
     /// Fetches and cryptographically verifies a peer's `NodeIdentityDocument` from the relay.
     ///
     /// # Errors
-    /// Returns an error if the fetch fails or the document fails Ed25519 verification.
+    /// Returns an error if the fetch fails or the document fails ML-DSA-65 verification.
     pub async fn fetch_node_identity(&self, node_did: &str) -> Result<NodeIdentityDocument, String> {
         if !portus_protocol_core::validation::is_valid_did(node_did) {
             return Err(format!("Invalid node DID '{node_did}'."));

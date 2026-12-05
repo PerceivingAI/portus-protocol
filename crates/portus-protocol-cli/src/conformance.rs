@@ -63,7 +63,7 @@ fn seed_actors(
                     ActorType::Human
                 },
                 display_name: display,
-                public_key_ed25519: hex::encode(pk),
+                public_key: hex::encode(pk.as_slice()),
                 routing_endpoint: "local://conformance".to_owned(),
                 is_local: true,
                 active: true,
@@ -131,7 +131,7 @@ fn run_did_case(c: &Value) -> bool {
                 expect
                     .and_then(|e| e.get("public_key_hex"))
                     .and_then(Value::as_str)
-                    == Some(hex::encode(pk).as_str())
+                    == Some(hex::encode(pk.as_slice()).as_str())
             }
             Err(e) => expect
                 .and_then(|ex| ex.get("error_contains"))
@@ -611,6 +611,7 @@ pub(crate) fn run_cli_conformance(dir: &Path) -> Result<Value, CliFailure> {
     let mut skipped = 0_usize;
     let mut skipped_kinds: BTreeSet<String> = BTreeSet::new();
     let mut passed_vector_ids: HashSet<String> = HashSet::new();
+    let mut failed_vector_ids: Vec<String> = Vec::new();
 
     for f in &files {
         let kind = f.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -643,6 +644,9 @@ pub(crate) fn run_cli_conformance(dir: &Path) -> Result<Value, CliFailure> {
                 }
             } else {
                 failed += 1;
+                if let Some(id) = c.get("id").and_then(Value::as_str) {
+                    failed_vector_ids.push(format!("{kind}:{id}"));
+                }
             }
         }
     }
@@ -665,13 +669,17 @@ pub(crate) fn run_cli_conformance(dir: &Path) -> Result<Value, CliFailure> {
                 passed += 1;
             } else {
                 failed += 1;
+                if let Some(id) = c.get("id").and_then(Value::as_str) {
+                    failed_vector_ids.push(format!("security:{id}"));
+                }
             }
         }
     }
 
     if failed > 0 {
         return Err(CliFailure::protocol(format!(
-            "Conformance failed: {passed} passed, {failed} failed, {skipped} skipped."
+            "Conformance failed: {passed} passed, {failed} failed, {skipped} skipped (failed: {}).",
+            failed_vector_ids.join(", ")
         )));
     }
     Ok(json!({

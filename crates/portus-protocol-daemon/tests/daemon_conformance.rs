@@ -76,7 +76,7 @@ fn seed_actors(db: &DatabaseManager, role: &RoleContract, extra_dids: &[String])
                     ActorType::Human
                 },
                 display_name: display,
-                public_key_ed25519: hex::encode(pk),
+                public_key: hex::encode(pk.as_slice()),
                 routing_endpoint: "local://conformance".to_owned(),
                 is_local: true,
                 active: true,
@@ -482,7 +482,7 @@ fn encrypted_keyring_pto_hotswap_envelope_relay_and_prf_revocation() {
                 did: kp.did.clone(),
                 actor_type: ty,
                 display_name: name.to_owned(),
-                public_key_ed25519: kp.public_key_hex.clone(),
+                public_key: kp.public_key_hex.clone(),
                 routing_endpoint: "local://test".to_owned(),
                 is_local: true,
                 active: true,
@@ -759,7 +759,7 @@ fn rotated_key_grace_window_fails_closed_by_default_and_honors_opt_in() {
             did: old_key.did.clone(),
             actor_type: ActorType::Agent,
             display_name: "Rotated Agent".to_owned(),
-            public_key_ed25519: new_key.public_key_hex.clone(),
+            public_key: new_key.public_key_hex.clone(),
             routing_endpoint: "local://agent".to_owned(),
             is_local: true,
             active: true,
@@ -772,7 +772,7 @@ fn rotated_key_grace_window_fails_closed_by_default_and_honors_opt_in() {
             did: human.did.clone(),
             actor_type: ActorType::Human,
             display_name: "Owner".to_owned(),
-            public_key_ed25519: human.public_key_hex.clone(),
+            public_key: human.public_key_hex.clone(),
             routing_endpoint: "local://human".to_owned(),
             is_local: true,
             active: true,
@@ -979,9 +979,10 @@ fn bootstrap_agent_mesh_persists_schemas_peers_and_intermediary_agent() {
     );
 
     // 2. Pinned federation peer persisted in peer_trust with mirror_grant == true
+    let expected_peer_did = &cfg.federation.as_ref().unwrap().peers[0].peer_did;
     let peer = daemon
         .peer_trust
-        .get_peer("did:key:z6MkuPRZNRtUkrhBZ1L119iGW2rmWNhPiqovUGDfhSzBDC1D")
+        .get_peer(expected_peer_did)
         .unwrap()
         .unwrap();
     assert_eq!(peer.status, portus_protocol_core::contracts::PeerTrustStatus::Trusted);
@@ -1095,7 +1096,7 @@ fn p0_pre_signature_envelope_guard_and_hardened_admin_rbac_and_hydrated_deck() {
                 did: kp.did.clone(),
                 actor_type: t,
                 display_name: name.to_owned(),
-                public_key_ed25519: kp.public_key_hex.clone(),
+                public_key: kp.public_key_hex.clone(),
                 routing_endpoint: format!("local://{name}"),
                 is_local: true,
                 active: true,
@@ -1485,7 +1486,7 @@ async fn p0_background_ttl_sweeper_proactively_expires_escalated_state() {
                 did: kp.did.clone(),
                 actor_type: t,
                 display_name: name.to_owned(),
-                public_key_ed25519: kp.public_key_hex.clone(),
+                public_key: kp.public_key_hex.clone(),
                 routing_endpoint: format!("local://{name}"),
                 is_local: true,
                 active: true,

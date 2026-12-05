@@ -44,59 +44,11 @@
     return $("human-did").value.trim();
   }
 
-  function currentSeedHex() {
-    return $("human-seed").value.trim();
-  }
-
   function notify(msg) {
     clearTimeout(toastTimer);
     $("toast").textContent = msg;
     $("toast").hidden = false;
     toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3800);
-  }
-
-  // RFC 8785 (JCS) deterministic JSON canonicalization for ResolutionEnvelope signing
-  function canonicalizeJson(val) {
-    if (val === null || typeof val !== "object") {
-      return JSON.stringify(val);
-    }
-    if (Array.isArray(val)) {
-      return "[" + val.map(canonicalizeJson).join(",") + "]";
-    }
-    const keys = Object.keys(val).filter((k) => val[k] !== undefined).sort();
-    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalizeJson(val[k])).join(",") + "}";
-  }
-
-  function hexToBytes(hex) {
-    const clean = hex.trim();
-    if (!/^[0-9a-fA-F]{64}$/.test(clean)) {
-      throw new Error("Ed25519 seed must be exactly 64 hex characters.");
-    }
-    const out = new Uint8Array(32);
-    for (let i = 0; i < 32; i++) {
-      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  function toBase64Url(bytes) {
-    let bin = "";
-    for (let i = 0; i < bytes.length; i++) {
-      bin += String.fromCharCode(bytes[i]);
-    }
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  // Wrap a 32-byte raw Ed25519 seed into RFC 8410 PKCS#8 DER for WebCrypto importKey
-  function seedToPkcs8(seedBytes) {
-    const prefix = new Uint8Array([
-      0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
-      0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20
-    ]);
-    const der = new Uint8Array(prefix.length + seedBytes.length);
-    der.set(prefix, 0);
-    der.set(seedBytes, prefix.length);
-    return der;
   }
 
   function buildCliCommand(card, ctrl) {
@@ -237,9 +189,9 @@
     }
     const active = deckCards;
     $("queue-count").textContent = active.length + " pending";
-    $("signer-status-label").innerHTML = currentSeedHex() && currentHumanDid()
-      ? 'Signer · <span class="ok">Ready</span>'
-      : "Signer · Not set";
+    $("signer-status-label").innerHTML = $("bearer-token").value.trim()
+      ? 'Connection · <span class="ok">Auth</span>'
+      : "Connection";
 
     const tabs = [
       ["all", "All", active.length],
@@ -403,65 +355,12 @@
   }
 
   async function signAndResolve(card, ctrl) {
-    const humanDid = currentHumanDid();
-    const seedHex = currentSeedHex();
-    if (!humanDid || !seedHex) {
-      const cmd = buildCliCommand(card, ctrl);
-      try {
-        await navigator.clipboard.writeText(cmd);
-        notify("No browser signer set — copied CLI command to clipboard.");
-      } catch (_) {
-        notify("Run in terminal: " + cmd);
-      }
-      return;
-    }
-
-    inFlight = true;
-    render();
+    const cmd = buildCliCommand(card, ctrl);
     try {
-      const seedBytes = hexToBytes(seedHex);
-      const pkcs8 = seedToPkcs8(seedBytes);
-      const key = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]);
-      const unsigned = {
-        state_uri: card.state_uri,
-        human_did: humanDid,
-        action_id: ctrl.action_id,
-        resolves_to_intent: ctrl.resolves_to_intent,
-        timestamp: new Date().toISOString()
-      };
-      if (ctrl.preset_payload_override) {
-        unsigned.payload_override = ctrl.preset_payload_override;
-      }
-      const canon = canonicalizeJson(unsigned);
-      const sigBuf = await crypto.subtle.sign("Ed25519", key, new TextEncoder().encode(canon));
-      const envelope = Object.assign({}, unsigned, { signature: toBase64Url(new Uint8Array(sigBuf)) });
-
-      const resp = await fetch("/v1/deck/resolve", {
-        method: "POST",
-        headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
-        body: JSON.stringify({
-          state_uri: envelope.state_uri,
-          human_did: envelope.human_did,
-          action_id: envelope.action_id,
-          resolves_to_intent: envelope.resolves_to_intent,
-          payload_override: envelope.payload_override || null,
-          resolution_envelope: envelope
-        })
-      });
-      const json = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        const msg = (json && json.error && json.error.message) || ("HTTP " + resp.status);
-        notify("Resolution rejected: " + msg);
-        return;
-      }
-      notify("Resolved " + card.state_uri + " -> " + (json.state ? json.state.status : "OK"));
-      selectedUri = null;
-      await refreshAll();
-    } catch (err) {
-      notify("Signing error: " + String(err));
-    } finally {
-      inFlight = false;
-      render();
+      await navigator.clipboard.writeText(cmd);
+      notify("Copied ML-DSA-65 CLI sign & resolve command to clipboard.");
+    } catch (_) {
+      notify("Run in terminal: " + cmd);
     }
   }
 
@@ -622,17 +521,12 @@
     ];
     const ctrl = ctrls[Number(ctrlBtn.dataset.ctrl)];
     const isReject = ctrl.resolves_to_intent === "REJECT";
-    const hasSigner = Boolean(currentHumanDid() && currentSeedHex());
     pendingDecision = { card: c, ctrl };
-    $("confirm-title").textContent = isReject ? "Confirm rejection" : "Confirm: " + ctrl.label;
-    $("confirm-text").textContent = ctrl.label + " on " + c.state_uri + "? " + (
-      hasSigner
-        ? "Signs a zero-custody ResolutionEnvelope locally via WebCrypto Ed25519."
-        : "No browser signer key is loaded — confirming will copy the terminal CLI sign + resolve command."
-    );
+    $("confirm-title").textContent = isReject ? "Reject via CLI" : ctrl.label + " via CLI";
+    $("confirm-text").textContent = "Post-quantum ML-DSA-65 keys stay strictly in your encrypted terminal keyring. Confirm to copy the ready-to-run sign + resolve CLI command for " + c.state_uri + ".";
     const cb = $("confirm-action");
-    cb.textContent = hasSigner ? (isReject ? "Confirm rejection" : "Confirm & Sign") : "Copy CLI command";
-    cb.className = "action " + (isReject && hasSigner ? "reject-confirm" : "primary");
+    cb.textContent = "Copy CLI command";
+    cb.className = "action " + (isReject ? "reject-confirm" : "primary");
     $("confirm").returnValue = "";
     $("confirm").showModal();
   });
@@ -657,7 +551,7 @@
     render();
     void refreshAll();
     connectStream();
-    notify(currentSeedHex() && currentHumanDid() ? "In-memory WebCrypto signer ready." : "Connection settings applied.");
+    notify("Connection settings applied.");
   });
   $("theme-btn").addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "porcelain" ? "obsidian" : "porcelain";

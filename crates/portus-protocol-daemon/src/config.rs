@@ -532,7 +532,7 @@ pub fn bootstrap_node(
             did: key_rec.did.clone(),
             actor_type: actor_cfg.actor_type,
             display_name: actor_cfg.display_name.clone(),
-            public_key_ed25519: key_rec.public_key_hex.clone(),
+            public_key: key_rec.public_key_hex.clone(),
             routing_endpoint: actor_cfg
                 .routing_endpoint
                 .clone()

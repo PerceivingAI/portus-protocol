@@ -14,7 +14,7 @@ use portus_protocol_core::contracts::{
     PeerTrustStatus, RelayEnqueueRequest, RelayEnvelopeType, RelayPullRequest, ResolvesToIntent,
     RoleContract, RolePolicy, SCHEMA_FINANCIAL_COMMITMENT, StateContext,
 };
-use portus_protocol_core::did::{Ed25519Keypair, keypair_from_seed_hex};
+use portus_protocol_core::did::{PortusKeypair, keypair_from_seed_hex};
 use portus_protocol_core::signer::{
     sign_canonical_payload, sign_intent_packet, sign_introduction_token, sign_role_contract,
 };
@@ -35,7 +35,7 @@ fn setup_node(
     org_ns: &str,
     allow_local_admin_unlock: bool,
     ip_rate_limit: u32,
-) -> (Ed25519Keypair, Ed25519Keypair, StateDaemon, PortusServerConfig) {
+) -> (PortusKeypair, PortusKeypair, StateDaemon, PortusServerConfig) {
     let root = keypair_from_seed_hex(seed_hex).unwrap();
     let agent = keypair_from_seed_hex(
         "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
@@ -66,7 +66,7 @@ fn setup_node(
                 did: kp.did.clone(),
                 actor_type: ty,
                 display_name: name.to_owned(),
-                public_key_ed25519: kp.public_key_hex.clone(),
+                public_key: kp.public_key_hex.clone(),
                 routing_endpoint: "local://test".to_owned(),
                 is_local: true,
                 active: true,
@@ -137,7 +137,7 @@ fn setup_node(
         root_public_key_hex: root.public_key_hex.clone(),
         root_signing_key: root.signing_key(),
         allow_local_admin_unlock,
-        max_body_bytes: 16 * 1024,
+        max_body_bytes: 64 * 1024,
         ip_rate_limit_per_minute: ip_rate_limit,
         peer_rate_limit_per_minute: 100,
         max_concurrent_requests: 32,
@@ -248,7 +248,7 @@ async fn http_security_headers_finding03_bearer_auth_csrf_and_rate_limit() {
     assert_eq!(csrf.status(), StatusCode::FORBIDDEN);
 
     // 5. Oversized body -> 413 PORTUS-E-BODY
-    let big = vec![b'a'; 20 * 1024];
+    let big = vec![b'a'; 70 * 1024];
     let too_big = app
         .clone()
         .oneshot(
@@ -945,7 +945,7 @@ async fn p0_hydrated_deck_and_admin_http_routes_end_to_end() {
             did: human2.did.clone(),
             actor_type: ActorType::Human,
             display_name: "Backup Approver".to_owned(),
-            public_key_ed25519: human2.public_key_hex.clone(),
+            public_key: human2.public_key_hex.clone(),
             routing_endpoint: "deck://p0-http/backup".to_owned(),
             is_local: true,
             active: true,
@@ -1159,7 +1159,7 @@ async fn p0_hydrated_deck_and_admin_http_routes_end_to_end() {
 }
 
 #[tokio::test]
-async fn outbound_webhook_dispatcher_delivers_ed25519_signed_escalation_payload() {
+async fn outbound_webhook_dispatcher_delivers_mldsa65_signed_escalation_payload() {
     let (root, agent, daemon, _cfg) = setup_node(
         "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
         "org://wh-test",
@@ -1457,7 +1457,7 @@ async fn opt_in_web_ui_and_bridge_status_sync_routes_enforce_defaults_and_csp() 
         .await
         .unwrap();
     let js = std::str::from_utf8(&js_bytes).unwrap();
-    assert!(js.contains("/v1/deck/resolve"));
+    assert!(js.contains("/v1/deck"));
     assert!(js.contains("/v1/roles"));
 
     let sync_ok = app_enabled

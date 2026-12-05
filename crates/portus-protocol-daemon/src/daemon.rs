@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, Utc};
-use ed25519_dalek::SigningKey;
 use portus_protocol_core::canonical::canonicalize_json;
 use portus_protocol_core::capability::{
     CapabilityVerificationOptions, CapabilityVerificationResult, verify_capability_token_chain,
@@ -17,7 +16,9 @@ use portus_protocol_core::contracts::{
     PeerTrustStatus, ResolutionEnvelope, ResolvesToIntent, RoleContract, StateContext, TrustProof,
     TrustProofType,
 };
-use portus_protocol_core::did::{did_to_public_key, key_matches_did, public_key_hex_to_did};
+use portus_protocol_core::did::{
+    SigningKey, did_to_public_key, key_matches_did, public_key_hex_to_did,
+};
 use portus_protocol_core::signer::{
     sign_intent_packet, sign_role_contract, verify_admin_action_value, verify_canonical_payload,
     verify_intent_packet_value, verify_resolution_envelope_value, verify_role_contract_value,
@@ -424,7 +425,7 @@ impl StateDaemon {
         }
 
         if let Some(ref actor) = sender_actor
-            && verify_intent_packet_value(packet_val, Some(&actor.public_key_ed25519))
+            && verify_intent_packet_value(packet_val, Some(&actor.public_key))
         {
             return Ok(());
         }
@@ -1199,7 +1200,7 @@ impl StateDaemon {
             .unwrap_or_else(|| Utc::now().to_rfc3339());
 
         // Defense-in-depth: verify external ResolutionEnvelope fields, timestamp window, and
-        // Ed25519 signature BEFORE any state/role/TTL lookup or mutation to eliminate
+        // ML-DSA-65 signature BEFORE any state/role/TTL lookup or mutation to eliminate
         // pre-signature enumeration oracles and unauthenticated TTL writes.
         let preverified_envelope = if params.human_private_key.is_none() {
             let env = params.resolution_envelope.as_ref().ok_or_else(|| {
@@ -1252,7 +1253,7 @@ impl StateDaemon {
             let human_pk = self
                 .actors
                 .get_actor_by_did(&env.human_did)?
-                .map_or_else(|| env.human_did.clone(), |a| a.public_key_ed25519);
+                .map_or_else(|| env.human_did.clone(), |a| a.public_key);
             if !verify_resolution_envelope_value(&env_val, &human_pk) {
                 return Err(DaemonError::Signature(format!(
                     "ResolutionEnvelope signature verification failed for '{}'.",
@@ -1832,7 +1833,7 @@ impl StateDaemon {
                     action.actor_did, action.target
                 )));
             }
-            actor.public_key_ed25519
+            actor.public_key
         };
 
         if !verify_admin_action_value(&action_val, &actor_pk) {
@@ -2190,7 +2191,7 @@ impl StateDaemon {
                                 action.target
                             ))
                         })?;
-                        let root_public_key = hex::encode(pk_bytes);
+                        let root_public_key = hex::encode(pk_bytes.as_slice());
                         if let Some(explicit_pk) =
                             action.payload.get("root_public_key").and_then(Value::as_str)
                             && !key_matches_did(explicit_pk, &action.target)
@@ -2322,7 +2323,7 @@ impl StateDaemon {
                 let pk_bytes = did_to_public_key(new_did).map_err(|_| {
                     DaemonError::Validation(format!("Cannot decode public key from '{new_did}'."))
                 })?;
-                let new_pk_hex = hex::encode(pk_bytes);
+                let new_pk_hex = hex::encode(pk_bytes.as_slice());
                 if let Some(explicit_pk) = action
                     .payload
                     .get("new_public_key_hex")
@@ -2377,7 +2378,7 @@ impl StateDaemon {
                     did: new_did.to_owned(),
                     actor_type: old_actor.actor_type,
                     display_name: old_actor.display_name,
-                    public_key_ed25519: new_pk_hex.clone(),
+                    public_key: new_pk_hex.clone(),
                     routing_endpoint: old_actor.routing_endpoint,
                     is_local: old_actor.is_local,
                     active: true,

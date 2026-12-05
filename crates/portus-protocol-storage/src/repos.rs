@@ -48,12 +48,12 @@ impl ActorRepository {
         };
         self.db.with_conn(|conn| {
             conn.execute(
-                "INSERT INTO actors (did, actor_type, display_name, public_key_ed25519, routing_endpoint, is_local, active, created_at)
+                "INSERT INTO actors (did, actor_type, display_name, public_key, routing_endpoint, is_local, active, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(did) DO UPDATE SET
                    actor_type = excluded.actor_type,
                    display_name = excluded.display_name,
-                   public_key_ed25519 = excluded.public_key_ed25519,
+                   public_key = excluded.public_key,
                    routing_endpoint = excluded.routing_endpoint,
                    is_local = excluded.is_local,
                    active = excluded.active",
@@ -61,7 +61,7 @@ impl ActorRepository {
                     actor.did,
                     actor_type,
                     actor.display_name,
-                    actor.public_key_ed25519,
+                    actor.public_key,
                     actor.routing_endpoint,
                     i32::from(actor.is_local),
                     i32::from(actor.active),
@@ -79,7 +79,7 @@ impl ActorRepository {
     pub fn get_actor_by_did(&self, did: &str) -> Result<Option<ActorNode>, StorageError> {
         self.db.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT did, actor_type, display_name, public_key_ed25519, routing_endpoint, is_local, active, created_at
+                "SELECT did, actor_type, display_name, public_key, routing_endpoint, is_local, active, created_at
                  FROM actors WHERE did = ?1",
             )?;
             let row = stmt
@@ -93,7 +93,7 @@ impl ActorRepository {
                             ActorType::Agent
                         },
                         display_name: r.get(2)?,
-                        public_key_ed25519: r.get(3)?,
+                        public_key: r.get(3)?,
                         routing_endpoint: r.get(4)?,
                         is_local: r.get::<_, i32>(5)? != 0,
                         active: r.get::<_, i32>(6)? != 0,
@@ -112,7 +112,7 @@ impl ActorRepository {
     pub fn list_actors(&self) -> Result<Vec<ActorNode>, StorageError> {
         self.db.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT did, actor_type, display_name, public_key_ed25519, routing_endpoint, is_local, active, created_at
+                "SELECT did, actor_type, display_name, public_key, routing_endpoint, is_local, active, created_at
                  FROM actors ORDER BY created_at ASC",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -125,7 +125,7 @@ impl ActorRepository {
                         ActorType::Agent
                     },
                     display_name: r.get(2)?,
-                    public_key_ed25519: r.get(3)?,
+                    public_key: r.get(3)?,
                     routing_endpoint: r.get(4)?,
                     is_local: r.get::<_, i32>(5)? != 0,
                     active: r.get::<_, i32>(6)? != 0,
