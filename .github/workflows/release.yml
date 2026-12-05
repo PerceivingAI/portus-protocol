@@ -93,6 +93,7 @@ jobs:
             -d "Version=$ver" `
             -d "BinPath=$binSrc" `
             -o "dist/$msi"
+          Remove-Item -Force -ErrorAction SilentlyContinue "dist/*.wixpdb"
           $msiHash = (Get-FileHash -Algorithm SHA256 "dist/$msi").Hash.ToLower()
           "$msiHash  $msi" | Out-File -Encoding ascii "dist/$msi.sha256"
       - uses: actions/upload-artifact@v7
